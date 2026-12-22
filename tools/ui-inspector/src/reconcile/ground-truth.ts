@@ -408,6 +408,25 @@ export function loadGroundTruthFromSqlite(
   }
 }
 
+export function buildRemoteSnapshotScript(remoteSrc: string, remoteTmp: string): string {
+  const containerTmp = `/tmp/ui-snap-${path.basename(remoteTmp)}`;
+  return [
+    `if [ -r "${remoteSrc}" ]; then`,
+    `  if command -v sqlite3 >/dev/null 2>&1; then`,
+    `    sqlite3 "${remoteSrc}" ".backup '${remoteTmp}'"`,
+    `  else`,
+    `    python3 -c "import sqlite3; s=sqlite3.connect('file:${remoteSrc}?mode=ro', uri=True); d=sqlite3.connect('${remoteTmp}'); s.backup(d); d.close(); s.close()"`,
+    `  fi`,
+    `elif docker ps --format '{{.Names}}' | grep -qx 'actual-analytics-exporter'; then`,
+    `  docker exec actual-analytics-exporter node --input-type=module -e "import Database from 'better-sqlite3'; const db = new Database('/app/export/db.sqlite', { readonly: true }); try { await db.backup('${containerTmp}'); } finally { db.close(); }"`,
+    `  docker cp "actual-analytics-exporter:${containerTmp}" "${remoteTmp}"`,
+    `  docker exec actual-analytics-exporter rm -f "${containerTmp}" || true`,
+    `else`,
+    `  docker cp "grafana:/var/lib/grafana/data/actual/db.sqlite" "${remoteTmp}"`,
+    `fi`
+  ].join("\n");
+}
+
 export function snapshotRemoteAnalyticsSqlite(
   config: InspectorConfig,
   destPath: string
@@ -423,14 +442,8 @@ export function snapshotRemoteAnalyticsSqlite(
   });
 
   try {
-    // Safe read-only SQLite snapshot via sqlite3 .backup (fallback to python3 sqlite3 backup API if sqlite3 binary absent)
-    const backupScript = [
-      `if command -v sqlite3 >/dev/null 2>&1; then`,
-      `  sqlite3 "${remoteSrc}" ".backup '${remoteTmp}'"`,
-      `else`,
-      `  python3 -c "import sqlite3; s=sqlite3.connect('file:${remoteSrc}?mode=ro', uri=True); d=sqlite3.connect('${remoteTmp}'); s.backup(d); d.close(); s.close()"`,
-      `fi`
-    ].join(" ");
+    // Safe read-only SQLite snapshot handling non-root SSH users on bjorn (/var/lib/docker is 0710 root:root)
+    const backupScript = buildRemoteSnapshotScript(remoteSrc, remoteTmp);
 
     execFileSync("ssh", ["-o", "BatchMode=yes", host, backupScript], { stdio: "pipe" });
     execFileSync("scp", ["-q", `${host}:${remoteTmp}`, destPath], { stdio: "pipe" });

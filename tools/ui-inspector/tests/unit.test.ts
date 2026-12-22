@@ -23,7 +23,10 @@ import {
   redactSecrets
 } from "../src/config.js";
 import { reconcileAll, renderReconciliationReportMarkdown } from "../src/reconcile/engine.js";
-import { loadGroundTruthFromSqlite } from "../src/reconcile/ground-truth.js";
+import {
+  buildRemoteSnapshotScript,
+  loadGroundTruthFromSqlite
+} from "../src/reconcile/ground-truth.js";
 import { ActualSidebarAccount, ActualUiSnapshot, GrafanaSnapshot } from "../src/types.js";
 
 function createSeededActualSqlite(
@@ -504,6 +507,20 @@ describe("Actual account selection & 4-point reconciliation", () => {
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("builds non-root safe bjorn SQLite snapshot fallback script (readable -> exporter -> grafana)", () => {
+    const script = buildRemoteSnapshotScript(
+      "/var/lib/docker/volumes/actual-analytics-data/_data/db.sqlite",
+      "/tmp/ui-inspector-analytics-123.sqlite"
+    );
+    assert.ok(script.includes('if [ -r "/var/lib/docker/volumes/actual-analytics-data/_data/db.sqlite" ]; then'));
+    assert.ok(script.includes("elif docker ps --format '{{.Names}}' | grep -qx 'actual-analytics-exporter'; then"));
+    assert.ok(script.includes("better-sqlite3"));
+    assert.ok(script.includes("await db.backup("));
+    assert.ok(script.includes('docker cp "actual-analytics-exporter:/tmp/ui-snap-ui-inspector-analytics-123.sqlite" "/tmp/ui-inspector-analytics-123.sqlite"'));
+    assert.ok(script.includes('docker exec actual-analytics-exporter rm -f "/tmp/ui-snap-ui-inspector-analytics-123.sqlite"'));
+    assert.ok(script.includes('docker cp "grafana:/var/lib/grafana/data/actual/db.sqlite" "/tmp/ui-inspector-analytics-123.sqlite"'));
   });
 });
 
