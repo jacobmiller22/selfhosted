@@ -1,0 +1,33 @@
+{
+  "name": "financial-ui-inspector",
+  "version": "1.0.0",
+  "description": "Playwright UI Inspector and 4-point Actual-vs-Grafana mechanical reconciliation engine.",
+  "main": "dist/cli.js",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "inspect": "tsx src/cli.ts",
+    "test": "npm run test:unit && npm run test:e2e",
+    "test:unit": "tsx --test tests/unit.test.ts",
+    "test:e2e": "tsx --test tests/mock-playwright.test.ts"
+  },
+  "dependencies": {
+    "@actual-app/api": "^26.9.0",
+    "better-sqlite3": "^11.8.0",
+    "commander": "^12.1.0",
+    "dotenv": "^16.4.5",
+    "playwright-core": "^1.52.0"
+  },
+  "overrides": {
+    "better-sqlite3": "^11.8.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
