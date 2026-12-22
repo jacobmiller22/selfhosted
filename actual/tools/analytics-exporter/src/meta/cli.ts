@@ -49,8 +49,8 @@ interface DraftDocument {
 
 function inferOwner(name: string): "j" | "p" | "joint" {
   const lower = name.toLowerCase();
-  if (lower.includes("[p]") || lower.includes("paige") || lower.includes("priyanka")) return "p";
-  if (lower.includes("[j]") || lower.includes("jacob")) return "j";
+  if (lower.includes("[p]")) return "p";
+  if (lower.includes("[j]")) return "j";
   return "joint";
 }
 
