@@ -1,0 +1,1055 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "Operational cash flow control: monthly/yearly net spend, CapEx amortization, 12-month trend, MTD spend velocity, true Actual rollover envelopes, Z-score anomalies, and volatility.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "dashboard",
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [
+        "fin-intel"
+      ],
+      "targetBlank": false,
+      "title": "Financial Intelligence",
+      "tooltip": "Navigate across all 5 Financial Intelligence dashboards",
+      "type": "dashboards"
+    }
+  ],
+  "liveNow": false,
+  "panels": [
+    {
+      "id": 201,
+      "title": "Monthly Income (T-90D Avg)",
+      "description": "Rolling 90-day average monthly on-budget net income (split-safe, transfers excluded), filtered by Owner.",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  ROUND(COALESCE(SUM(t.amount) / 100.0 / 3.0, 0.0), 2) AS \"Monthly Income\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n  AND t.date <= ad.max_d",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  ROUND(COALESCE(SUM(t.amount) / 100.0 / 3.0, 0.0), 2) AS \"Monthly Income\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n  AND t.date <= ad.max_d",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  ROUND(COALESCE(SUM(t.amount) / 100.0 / 3.0, 0.0), 2) AS \"Monthly Income\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n  AND t.date <= ad.max_d",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 4000
+              },
+              {
+                "color": "green",
+                "value": 8000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 202,
+      "title": "Monthly Operating Spend (Core Living)",
+      "description": "Net-of-refunds monthly core living burn normalized over the selected Lookback Days (excludes transfers, savings, and one-time CapEx).",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  ROUND(\n    COALESCE(-SUM(t.amount) / 100.0, 0.0) * (30.4375 / MAX(1.0, CAST('$lookback_days' AS REAL))),\n    2\n  ) AS \"Monthly Operating Spend\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.include_in_core_burn = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  ROUND(\n    COALESCE(-SUM(t.amount) / 100.0, 0.0) * (30.4375 / MAX(1.0, CAST('$lookback_days' AS REAL))),\n    2\n  ) AS \"Monthly Operating Spend\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.include_in_core_burn = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  ROUND(\n    COALESCE(-SUM(t.amount) / 100.0, 0.0) * (30.4375 / MAX(1.0, CAST('$lookback_days' AS REAL))),\n    2\n  ) AS \"Monthly Operating Spend\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.include_in_core_burn = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 6000
+              },
+              {
+                "color": "red",
+                "value": 8500
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 203,
+      "title": "Monthly All-In Cost (Incl. Amortized CapEx)",
+      "description": "Monthly core living burn plus TTM amortized CapEx accruals (spend_tier = capex_amortized / amortize_months).",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncore AS (\n  SELECT\n    COALESCE(-SUM(t.amount) / 100.0, 0.0) * (30.4375 / MAX(1.0, CAST('$lookback_days' AS REAL))) AS core_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ncapex AS (\n  SELECT\n    COALESCE(SUM(MAX(0.0, (-t.amount / 100.0)) / MAX(1.0, CAST(COALESCE(mc.amortize_months, 60) AS REAL))), 0.0) AS capex_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.spend_tier = 'capex_amortized'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n)\nSELECT ROUND(core.core_mo + capex.capex_mo, 2) AS \"All-In Monthly Cost\"\nFROM core, capex",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncore AS (\n  SELECT\n    COALESCE(-SUM(t.amount) / 100.0, 0.0) * (30.4375 / MAX(1.0, CAST('$lookback_days' AS REAL))) AS core_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ncapex AS (\n  SELECT\n    COALESCE(SUM(MAX(0.0, (-t.amount / 100.0)) / MAX(1.0, CAST(COALESCE(mc.amortize_months, 60) AS REAL))), 0.0) AS capex_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.spend_tier = 'capex_amortized'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n)\nSELECT ROUND(core.core_mo + capex.capex_mo, 2) AS \"All-In Monthly Cost\"\nFROM core, capex",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncore AS (\n  SELECT\n    COALESCE(-SUM(t.amount) / 100.0, 0.0) * (30.4375 / MAX(1.0, CAST('$lookback_days' AS REAL))) AS core_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ncapex AS (\n  SELECT\n    COALESCE(SUM(MAX(0.0, (-t.amount / 100.0)) / MAX(1.0, CAST(COALESCE(mc.amortize_months, 60) AS REAL))), 0.0) AS capex_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.spend_tier = 'capex_amortized'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n)\nSELECT ROUND(core.core_mo + capex.capex_mo, 2) AS \"All-In Monthly Cost\"\nFROM core, capex",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 6500
+              },
+              {
+                "color": "red",
+                "value": 9000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 204,
+      "title": "Yearly Core Spend (TTM Net)",
+      "description": "Trailing 365-day net core living spend (net of merchant returns and reimbursements).",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  ROUND(COALESCE(-SUM(t.amount) / 100.0, 0.0), 2) AS \"TTM Core Spend\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.include_in_core_burn = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n  AND t.date <= ad.max_d",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  ROUND(COALESCE(-SUM(t.amount) / 100.0, 0.0), 2) AS \"TTM Core Spend\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.include_in_core_burn = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n  AND t.date <= ad.max_d",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  ROUND(COALESCE(-SUM(t.amount) / 100.0, 0.0), 2) AS \"TTM Core Spend\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.include_in_core_burn = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n  AND t.date <= ad.max_d",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 72000
+              },
+              {
+                "color": "red",
+                "value": 96000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 205,
+      "title": "12-Month Cash Flow Trend (Income vs Core Burn vs Surplus)",
+      "description": "Monthly on-budget net income, net core living burn, and cash surplus over the trailing 12 months anchored to MAX(t.date).",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nmonthly AS (\n  SELECT\n    substr(CAST(t.date AS TEXT), 1, 4) || '-' || substr(CAST(t.date AS TEXT), 5, 2) || '-01' AS m_iso,\n    SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 AS income_usd,\n    -SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier') AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group') THEN t.amount ELSE 0 END) / 100.0 AS core_usd\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m01', date(ad.max_iso, '-11 month')) AS INTEGER)\n    AND t.date <= ad.max_d\n  GROUP BY 1\n)\nSELECT\n  CAST(strftime('%s', m_iso) AS INTEGER) AS time,\n  ROUND(income_usd, 2) AS \"Net Income ($)\",\n  ROUND(core_usd, 2) AS \"Core Living Spend ($)\",\n  ROUND(income_usd - core_usd, 2) AS \"Monthly Surplus ($)\"\nFROM monthly\nORDER BY time ASC",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nmonthly AS (\n  SELECT\n    substr(CAST(t.date AS TEXT), 1, 4) || '-' || substr(CAST(t.date AS TEXT), 5, 2) || '-01' AS m_iso,\n    SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 AS income_usd,\n    -SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier') AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group') THEN t.amount ELSE 0 END) / 100.0 AS core_usd\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m01', date(ad.max_iso, '-11 month')) AS INTEGER)\n    AND t.date <= ad.max_d\n  GROUP BY 1\n)\nSELECT\n  CAST(strftime('%s', m_iso) AS INTEGER) AS time,\n  ROUND(income_usd, 2) AS \"Net Income ($)\",\n  ROUND(core_usd, 2) AS \"Core Living Spend ($)\",\n  ROUND(income_usd - core_usd, 2) AS \"Monthly Surplus ($)\"\nFROM monthly\nORDER BY time ASC",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nmonthly AS (\n  SELECT\n    substr(CAST(t.date AS TEXT), 1, 4) || '-' || substr(CAST(t.date AS TEXT), 5, 2) || '-01' AS m_iso,\n    SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 AS income_usd,\n    -SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier') AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group') THEN t.amount ELSE 0 END) / 100.0 AS core_usd\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m01', date(ad.max_iso, '-11 month')) AS INTEGER)\n    AND t.date <= ad.max_d\n  GROUP BY 1\n)\nSELECT\n  CAST(strftime('%s', m_iso) AS INTEGER) AS time,\n  ROUND(income_usd, 2) AS \"Net Income ($)\",\n  ROUND(core_usd, 2) AS \"Core Living Spend ($)\",\n  ROUND(income_usd - core_usd, 2) AS \"Monthly Surplus ($)\"\nFROM monthly\nORDER BY time ASC",
+          "refId": "A",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 4,
+            "showPoints": "auto"
+          },
+          "unit": "currencyUSD"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Net Income ($)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Core Living Spend ($)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Monthly Surplus ($)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "blue",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 206,
+      "title": "Anchor-Month Cumulative Spend Velocity vs 3M Pace & Budget",
+      "description": "Cumulative daily core living spend in the latest data month compared against the 3-month trailing pace and linear monthly budget envelope.",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH RECURSIVE anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nmonth_info AS (\n  SELECT\n    date(ad.max_iso, 'start of month') AS month_start,\n    CAST(strftime('%d', date(ad.max_iso, 'start of month', '+1 month', '-1 day')) AS INTEGER) AS total_days,\n    CAST(strftime('%d', ad.max_iso) AS INTEGER) AS anchor_day\n  FROM anchor_dt ad\n),\ndays(d) AS (\n  SELECT 1 UNION ALL SELECT d + 1 FROM days WHERE d < (SELECT total_days FROM month_info)\n),\ncurr_m AS (\n  SELECT\n    CAST(substr(CAST(t.date AS TEXT), 7, 2) AS INTEGER) AS day_num,\n    -SUM(t.amount) / 100.0 AS daily_spend\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND CAST(substr(CAST(t.date AS TEXT), 1, 6) AS INTEGER) = ad.max_month\n  GROUP BY day_num\n),\nprior_3m AS (\n  SELECT\n    CAST(substr(CAST(t.date AS TEXT), 7, 2) AS INTEGER) AS day_num,\n    (-SUM(t.amount) / 100.0) / 3.0 AS avg_daily\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m01', date(ad.max_iso, 'start of month', '-3 month')) AS INTEGER)\n    AND t.date < CAST(strftime('%Y%m01', date(ad.max_iso, 'start of month')) AS INTEGER)\n  GROUP BY day_num\n),\nbudget_cap AS (\n  SELECT COALESCE(SUM(zb.amount) / 100.0, 0.0) AS monthly_limit\n  FROM zero_budgets zb\n  JOIN meta_categories mc ON zb.category = mc.category_id\n  CROSS JOIN anchor_dt ad\n  WHERE zb.month = ad.max_month\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n)\nSELECT\n  CAST(strftime('%s', date(mi.month_start, '+' || (d - 1) || ' days')) AS INTEGER) AS time,\n  CASE WHEN d <= mi.anchor_day THEN ROUND(COALESCE((SELECT SUM(daily_spend) FROM curr_m WHERE day_num <= d), 0.0), 2) ELSE NULL END AS \"Current Month Spend ($)\",\n  ROUND(COALESCE((SELECT SUM(avg_daily) FROM prior_3m WHERE day_num <= d), 0.0), 2) AS \"3M Trailing Pace ($)\",\n  ROUND((SELECT monthly_limit FROM budget_cap) * (d * 1.0 / mi.total_days), 2) AS \"Linear Budget Envelope ($)\"\nFROM days\nCROSS JOIN month_info mi\nORDER BY d ASC",
+          "rawQueryText": "WITH RECURSIVE anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nmonth_info AS (\n  SELECT\n    date(ad.max_iso, 'start of month') AS month_start,\n    CAST(strftime('%d', date(ad.max_iso, 'start of month', '+1 month', '-1 day')) AS INTEGER) AS total_days,\n    CAST(strftime('%d', ad.max_iso) AS INTEGER) AS anchor_day\n  FROM anchor_dt ad\n),\ndays(d) AS (\n  SELECT 1 UNION ALL SELECT d + 1 FROM days WHERE d < (SELECT total_days FROM month_info)\n),\ncurr_m AS (\n  SELECT\n    CAST(substr(CAST(t.date AS TEXT), 7, 2) AS INTEGER) AS day_num,\n    -SUM(t.amount) / 100.0 AS daily_spend\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND CAST(substr(CAST(t.date AS TEXT), 1, 6) AS INTEGER) = ad.max_month\n  GROUP BY day_num\n),\nprior_3m AS (\n  SELECT\n    CAST(substr(CAST(t.date AS TEXT), 7, 2) AS INTEGER) AS day_num,\n    (-SUM(t.amount) / 100.0) / 3.0 AS avg_daily\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m01', date(ad.max_iso, 'start of month', '-3 month')) AS INTEGER)\n    AND t.date < CAST(strftime('%Y%m01', date(ad.max_iso, 'start of month')) AS INTEGER)\n  GROUP BY day_num\n),\nbudget_cap AS (\n  SELECT COALESCE(SUM(zb.amount) / 100.0, 0.0) AS monthly_limit\n  FROM zero_budgets zb\n  JOIN meta_categories mc ON zb.category = mc.category_id\n  CROSS JOIN anchor_dt ad\n  WHERE zb.month = ad.max_month\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n)\nSELECT\n  CAST(strftime('%s', date(mi.month_start, '+' || (d - 1) || ' days')) AS INTEGER) AS time,\n  CASE WHEN d <= mi.anchor_day THEN ROUND(COALESCE((SELECT SUM(daily_spend) FROM curr_m WHERE day_num <= d), 0.0), 2) ELSE NULL END AS \"Current Month Spend ($)\",\n  ROUND(COALESCE((SELECT SUM(avg_daily) FROM prior_3m WHERE day_num <= d), 0.0), 2) AS \"3M Trailing Pace ($)\",\n  ROUND((SELECT monthly_limit FROM budget_cap) * (d * 1.0 / mi.total_days), 2) AS \"Linear Budget Envelope ($)\"\nFROM days\nCROSS JOIN month_info mi\nORDER BY d ASC",
+          "queryText": "WITH RECURSIVE anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nmonth_info AS (\n  SELECT\n    date(ad.max_iso, 'start of month') AS month_start,\n    CAST(strftime('%d', date(ad.max_iso, 'start of month', '+1 month', '-1 day')) AS INTEGER) AS total_days,\n    CAST(strftime('%d', ad.max_iso) AS INTEGER) AS anchor_day\n  FROM anchor_dt ad\n),\ndays(d) AS (\n  SELECT 1 UNION ALL SELECT d + 1 FROM days WHERE d < (SELECT total_days FROM month_info)\n),\ncurr_m AS (\n  SELECT\n    CAST(substr(CAST(t.date AS TEXT), 7, 2) AS INTEGER) AS day_num,\n    -SUM(t.amount) / 100.0 AS daily_spend\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND CAST(substr(CAST(t.date AS TEXT), 1, 6) AS INTEGER) = ad.max_month\n  GROUP BY day_num\n),\nprior_3m AS (\n  SELECT\n    CAST(substr(CAST(t.date AS TEXT), 7, 2) AS INTEGER) AS day_num,\n    (-SUM(t.amount) / 100.0) / 3.0 AS avg_daily\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m01', date(ad.max_iso, 'start of month', '-3 month')) AS INTEGER)\n    AND t.date < CAST(strftime('%Y%m01', date(ad.max_iso, 'start of month')) AS INTEGER)\n  GROUP BY day_num\n),\nbudget_cap AS (\n  SELECT COALESCE(SUM(zb.amount) / 100.0, 0.0) AS monthly_limit\n  FROM zero_budgets zb\n  JOIN meta_categories mc ON zb.category = mc.category_id\n  CROSS JOIN anchor_dt ad\n  WHERE zb.month = ad.max_month\n    AND mc.include_in_core_burn = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n)\nSELECT\n  CAST(strftime('%s', date(mi.month_start, '+' || (d - 1) || ' days')) AS INTEGER) AS time,\n  CASE WHEN d <= mi.anchor_day THEN ROUND(COALESCE((SELECT SUM(daily_spend) FROM curr_m WHERE day_num <= d), 0.0), 2) ELSE NULL END AS \"Current Month Spend ($)\",\n  ROUND(COALESCE((SELECT SUM(avg_daily) FROM prior_3m WHERE day_num <= d), 0.0), 2) AS \"3M Trailing Pace ($)\",\n  ROUND((SELECT monthly_limit FROM budget_cap) * (d * 1.0 / mi.total_days), 2) AS \"Linear Budget Envelope ($)\"\nFROM days\nCROSS JOIN month_info mi\nORDER BY d ASC",
+          "refId": "A",
+          "timeColumns": [
+            "time"
+          ]
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "smooth",
+            "lineWidth": 2,
+            "pointSize": 4,
+            "showPoints": "auto"
+          },
+          "unit": "currencyUSD"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Current Month Spend ($)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "blue",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "3M Trailing Pace ($)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "yellow",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Linear Budget Envelope ($)"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "red",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "dash": [
+                    8,
+                    8
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 207,
+      "title": "Actual Budget Envelope Health (With True Carryover Rollovers)",
+      "description": "True Actual envelope balances from v_envelope_balances (Carry-In + Budgeted + Net Activity = Available) for the latest data month.",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 14,
+        "x": 0,
+        "y": 12
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  eb.group_name AS \"Group\",\n  eb.category_name AS \"Category\",\n  eb.spend_tier AS \"Spend Tier\",\n  eb.carry_in_usd AS \"Carry-In ($)\",\n  eb.budgeted_usd AS \"Budgeted ($)\",\n  eb.activity_usd AS \"Net Activity ($)\",\n  eb.available_usd AS \"Available ($)\",\n  CASE\n    WHEN eb.available_usd < -0.01 THEN '🔴 Deficit'\n    WHEN eb.available_usd < 50.0 AND eb.budgeted_usd > 0 THEN '🟡 Tight'\n    ELSE '🟢 Funded'\n  END AS \"Envelope Status\"\nFROM v_envelope_balances eb\nJOIN meta_categories mc ON mc.category_id = eb.category_id\nCROSS JOIN anchor_dt ad\nWHERE eb.month = ad.max_month\n  AND mc.is_hidden = 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND (ABS(eb.carry_in_usd) > 0.01 OR ABS(eb.budgeted_usd) > 0.01 OR ABS(eb.activity_usd) > 0.01)\nORDER BY eb.available_usd ASC",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  eb.group_name AS \"Group\",\n  eb.category_name AS \"Category\",\n  eb.spend_tier AS \"Spend Tier\",\n  eb.carry_in_usd AS \"Carry-In ($)\",\n  eb.budgeted_usd AS \"Budgeted ($)\",\n  eb.activity_usd AS \"Net Activity ($)\",\n  eb.available_usd AS \"Available ($)\",\n  CASE\n    WHEN eb.available_usd < -0.01 THEN '🔴 Deficit'\n    WHEN eb.available_usd < 50.0 AND eb.budgeted_usd > 0 THEN '🟡 Tight'\n    ELSE '🟢 Funded'\n  END AS \"Envelope Status\"\nFROM v_envelope_balances eb\nJOIN meta_categories mc ON mc.category_id = eb.category_id\nCROSS JOIN anchor_dt ad\nWHERE eb.month = ad.max_month\n  AND mc.is_hidden = 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND (ABS(eb.carry_in_usd) > 0.01 OR ABS(eb.budgeted_usd) > 0.01 OR ABS(eb.activity_usd) > 0.01)\nORDER BY eb.available_usd ASC",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  eb.group_name AS \"Group\",\n  eb.category_name AS \"Category\",\n  eb.spend_tier AS \"Spend Tier\",\n  eb.carry_in_usd AS \"Carry-In ($)\",\n  eb.budgeted_usd AS \"Budgeted ($)\",\n  eb.activity_usd AS \"Net Activity ($)\",\n  eb.available_usd AS \"Available ($)\",\n  CASE\n    WHEN eb.available_usd < -0.01 THEN '🔴 Deficit'\n    WHEN eb.available_usd < 50.0 AND eb.budgeted_usd > 0 THEN '🟡 Tight'\n    ELSE '🟢 Funded'\n  END AS \"Envelope Status\"\nFROM v_envelope_balances eb\nJOIN meta_categories mc ON mc.category_id = eb.category_id\nCROSS JOIN anchor_dt ad\nWHERE eb.month = ad.max_month\n  AND mc.is_hidden = 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND (ABS(eb.carry_in_usd) > 0.01 OR ABS(eb.budgeted_usd) > 0.01 OR ABS(eb.activity_usd) > 0.01)\nORDER BY eb.available_usd ASC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Carry-In ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Budgeted ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Net Activity ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Available ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "thresholds"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "red",
+                      "value": null
+                    },
+                    {
+                      "color": "yellow",
+                      "value": 0
+                    },
+                    {
+                      "color": "green",
+                      "value": 50
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Envelope Status"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "center"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 208,
+      "title": "Net Spend by Tier (Selected Lookback)",
+      "description": "Net-of-refunds operating spend broken down by canonical meta_categories.spend_tier.",
+      "type": "piechart",
+      "gridPos": {
+        "h": 8,
+        "w": 10,
+        "x": 14,
+        "y": 12
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  mc.spend_tier AS \"Spend Tier\",\n  ROUND(-SUM(t.amount) / 100.0, 2) AS \"Net Spend ($)\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.spend_tier NOT IN ('savings_transfer', 'ignore')\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d\nGROUP BY mc.spend_tier\nHAVING -SUM(t.amount) > 0\nORDER BY 2 DESC",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  mc.spend_tier AS \"Spend Tier\",\n  ROUND(-SUM(t.amount) / 100.0, 2) AS \"Net Spend ($)\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.spend_tier NOT IN ('savings_transfer', 'ignore')\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d\nGROUP BY mc.spend_tier\nHAVING -SUM(t.amount) > 0\nORDER BY 2 DESC",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  mc.spend_tier AS \"Spend Tier\",\n  ROUND(-SUM(t.amount) / 100.0, 2) AS \"Net Spend ($)\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.spend_tier NOT IN ('savings_transfer', 'ignore')\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d\nGROUP BY mc.spend_tier\nHAVING -SUM(t.amount) > 0\nORDER BY 2 DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD"
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        }
+      }
+    },
+    {
+      "id": 209,
+      "title": "Transaction Z-Score Outlier Radar (Z >= 2.0)",
+      "description": "Flags unusually large charges (Z >= 2.0 above trailing 180-day category mean) to catch double-billing, stealth price hikes, or miscategorized items.",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 14,
+        "x": 0,
+        "y": 20
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nstats AS (\n  SELECT\n    t.category,\n    AVG(-t.amount / 100.0) AS avg_amt,\n    SQRT(MAX(1.0, AVG((-t.amount / 100.0) * (-t.amount / 100.0)) - (AVG(-t.amount / 100.0) * AVG(-t.amount / 100.0)))) AS std_amt\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.spend_tier NOT IN ('savings_transfer', 'ignore')\n    AND t.amount < 0\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-179 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n  GROUP BY t.category\n  HAVING COUNT(*) >= 4\n)\nSELECT\n  substr(CAST(t.date AS TEXT), 1, 4) || '-' || substr(CAST(t.date AS TEXT), 5, 2) || '-' || substr(CAST(t.date AS TEXT), 7, 2) AS \"Date\",\n  COALESCE(NULLIF(p.name, ''), NULLIF(t.imported_description, ''), 'Unknown Payee') AS \"Payee\",\n  mc.category_name AS \"Category\",\n  ROUND(-t.amount / 100.0, 2) AS \"Amount ($)\",\n  ROUND(s.avg_amt, 2) AS \"Category Mean ($)\",\n  ROUND(((-t.amount / 100.0) - s.avg_amt) / s.std_amt, 2) AS \"Z-Score\",\n  CASE\n    WHEN ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 3.5 THEN '🔴 Extreme'\n    WHEN ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 2.5 THEN '🟠 High'\n    ELSE '🟡 Spike'\n  END AS \"Severity\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nJOIN stats s ON t.category = s.category\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND t.amount < 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d\n  AND ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 2.0\nORDER BY \"Z-Score\" DESC\nLIMIT 20",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nstats AS (\n  SELECT\n    t.category,\n    AVG(-t.amount / 100.0) AS avg_amt,\n    SQRT(MAX(1.0, AVG((-t.amount / 100.0) * (-t.amount / 100.0)) - (AVG(-t.amount / 100.0) * AVG(-t.amount / 100.0)))) AS std_amt\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.spend_tier NOT IN ('savings_transfer', 'ignore')\n    AND t.amount < 0\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-179 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n  GROUP BY t.category\n  HAVING COUNT(*) >= 4\n)\nSELECT\n  substr(CAST(t.date AS TEXT), 1, 4) || '-' || substr(CAST(t.date AS TEXT), 5, 2) || '-' || substr(CAST(t.date AS TEXT), 7, 2) AS \"Date\",\n  COALESCE(NULLIF(p.name, ''), NULLIF(t.imported_description, ''), 'Unknown Payee') AS \"Payee\",\n  mc.category_name AS \"Category\",\n  ROUND(-t.amount / 100.0, 2) AS \"Amount ($)\",\n  ROUND(s.avg_amt, 2) AS \"Category Mean ($)\",\n  ROUND(((-t.amount / 100.0) - s.avg_amt) / s.std_amt, 2) AS \"Z-Score\",\n  CASE\n    WHEN ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 3.5 THEN '🔴 Extreme'\n    WHEN ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 2.5 THEN '🟠 High'\n    ELSE '🟡 Spike'\n  END AS \"Severity\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nJOIN stats s ON t.category = s.category\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND t.amount < 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d\n  AND ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 2.0\nORDER BY \"Z-Score\" DESC\nLIMIT 20",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nstats AS (\n  SELECT\n    t.category,\n    AVG(-t.amount / 100.0) AS avg_amt,\n    SQRT(MAX(1.0, AVG((-t.amount / 100.0) * (-t.amount / 100.0)) - (AVG(-t.amount / 100.0) * AVG(-t.amount / 100.0)))) AS std_amt\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.spend_tier NOT IN ('savings_transfer', 'ignore')\n    AND t.amount < 0\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-179 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n  GROUP BY t.category\n  HAVING COUNT(*) >= 4\n)\nSELECT\n  substr(CAST(t.date AS TEXT), 1, 4) || '-' || substr(CAST(t.date AS TEXT), 5, 2) || '-' || substr(CAST(t.date AS TEXT), 7, 2) AS \"Date\",\n  COALESCE(NULLIF(p.name, ''), NULLIF(t.imported_description, ''), 'Unknown Payee') AS \"Payee\",\n  mc.category_name AS \"Category\",\n  ROUND(-t.amount / 100.0, 2) AS \"Amount ($)\",\n  ROUND(s.avg_amt, 2) AS \"Category Mean ($)\",\n  ROUND(((-t.amount / 100.0) - s.avg_amt) / s.std_amt, 2) AS \"Z-Score\",\n  CASE\n    WHEN ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 3.5 THEN '🔴 Extreme'\n    WHEN ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 2.5 THEN '🟠 High'\n    ELSE '🟡 Spike'\n  END AS \"Severity\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nJOIN stats s ON t.category = s.category\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND t.amount < 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d\n  AND ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 2.0\nORDER BY \"Z-Score\" DESC\nLIMIT 20",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Amount ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Category Mean ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Severity"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "center"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 210,
+      "title": "Category Spend Volatility Index (CV = StdDev / Mean)",
+      "description": "Predictability score over the selected Lookback Days. High CV (>1.0) categories benefit from dedicated Actual rollover sinking funds.",
+      "type": "bargauge",
+      "gridPos": {
+        "h": 8,
+        "w": 10,
+        "x": 14,
+        "y": 20
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  mc.category_name AS \"Category\",\n  ROUND(\n    SQRT(MAX(0.01, AVG((-t.amount/100.0)*(-t.amount/100.0)) - (AVG(-t.amount/100.0)*AVG(-t.amount/100.0))))\n    / MAX(1.0, AVG(-t.amount/100.0)),\n    2\n  ) AS \"Volatility (CV)\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.include_in_core_burn = 1\n  AND t.amount < 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d\nGROUP BY mc.category_id, mc.category_name\nHAVING COUNT(*) >= 3\nORDER BY \"Volatility (CV)\" DESC\nLIMIT 12",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  mc.category_name AS \"Category\",\n  ROUND(\n    SQRT(MAX(0.01, AVG((-t.amount/100.0)*(-t.amount/100.0)) - (AVG(-t.amount/100.0)*AVG(-t.amount/100.0))))\n    / MAX(1.0, AVG(-t.amount/100.0)),\n    2\n  ) AS \"Volatility (CV)\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.include_in_core_burn = 1\n  AND t.amount < 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d\nGROUP BY mc.category_id, mc.category_name\nHAVING COUNT(*) >= 3\nORDER BY \"Volatility (CV)\" DESC\nLIMIT 12",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n)\nSELECT\n  mc.category_name AS \"Category\",\n  ROUND(\n    SQRT(MAX(0.01, AVG((-t.amount/100.0)*(-t.amount/100.0)) - (AVG(-t.amount/100.0)*AVG(-t.amount/100.0))))\n    / MAX(1.0, AVG(-t.amount/100.0)),\n    2\n  ) AS \"Volatility (CV)\"\nFROM transactions t\nJOIN accounts a ON t.acct = a.id\nJOIN meta_categories mc ON t.category = mc.category_id\nLEFT JOIN payees p ON t.description = p.id\nCROSS JOIN anchor_dt ad\nWHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  AND COALESCE(a.tombstone, 0) = 0\n  AND COALESCE(a.offbudget, 0) = 0\n  AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n  AND mc.is_income = 0\n  AND mc.include_in_core_burn = 1\n  AND t.amount < 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n  AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')\n  AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (CAST('$lookback_days' AS INTEGER) - 1) || ' day')) AS INTEGER)\n  AND t.date <= ad.max_d\nGROUP BY mc.category_id, mc.category_name\nHAVING COUNT(*) >= 3\nORDER BY \"Volatility (CV)\" DESC\nLIMIT 12",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 3.5,
+          "unit": "none",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.8
+              },
+              {
+                "color": "red",
+                "value": 1.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "showUnfilled": true
+      }
+    }
+  ],
+  "refresh": "",
+  "schemaVersion": 39,
+  "tags": [
+    "fin-intel",
+    "actual",
+    "sqlite",
+    "finance",
+    "cashflow",
+    "budget"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "selected": true,
+          "text": "90d",
+          "value": "90"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "Lookback Days",
+        "multi": false,
+        "name": "lookback_days",
+        "options": [
+          {
+            "selected": false,
+            "text": "30d",
+            "value": "30"
+          },
+          {
+            "selected": false,
+            "text": "60d",
+            "value": "60"
+          },
+          {
+            "selected": true,
+            "text": "90d",
+            "value": "90"
+          },
+          {
+            "selected": false,
+            "text": "180d",
+            "value": "180"
+          },
+          {
+            "selected": false,
+            "text": "365d",
+            "value": "365"
+          }
+        ],
+        "query": "30d : 30, 60d : 60, 90d : 90, 180d : 180, 365d : 365",
+        "skipUrlSync": false,
+        "type": "custom"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "all"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "Owner",
+        "multi": false,
+        "name": "owner",
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "all"
+          },
+          {
+            "selected": false,
+            "text": "J",
+            "value": "j"
+          },
+          {
+            "selected": false,
+            "text": "P",
+            "value": "p"
+          },
+          {
+            "selected": false,
+            "text": "Joint",
+            "value": "joint"
+          }
+        ],
+        "query": "All : all, J : j, P : p, Joint : joint",
+        "skipUrlSync": false,
+        "type": "custom"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "all"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "Spend Tier",
+        "multi": false,
+        "name": "spend_tier",
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "all"
+          },
+          {
+            "selected": false,
+            "text": "Need Fixed",
+            "value": "need_fixed"
+          },
+          {
+            "selected": false,
+            "text": "Need Variable",
+            "value": "need_variable"
+          },
+          {
+            "selected": false,
+            "text": "Discretionary Want",
+            "value": "want_discretionary"
+          },
+          {
+            "selected": false,
+            "text": "CapEx Amortized",
+            "value": "capex_amortized"
+          },
+          {
+            "selected": false,
+            "text": "Debt Service",
+            "value": "debt_service"
+          }
+        ],
+        "query": "All : all, Need Fixed : need_fixed, Need Variable : need_variable, Discretionary Want : want_discretionary, CapEx Amortized : capex_amortized, Debt Service : debt_service",
+        "skipUrlSync": false,
+        "type": "custom"
+      },
+      {
+        "allValue": "__ALL__",
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "$__all"
+        },
+        "datasource": {
+          "type": "frser-sqlite-datasource",
+          "uid": "actual-sqlite"
+        },
+        "definition": "SELECT name FROM category_groups WHERE COALESCE(tombstone, 0) = 0 AND COALESCE(is_income, 0) = 0 ORDER BY name ASC",
+        "hide": 0,
+        "includeAll": true,
+        "label": "Category Group",
+        "multi": false,
+        "name": "category_group",
+        "query": "SELECT name FROM category_groups WHERE COALESCE(tombstone, 0) = 0 AND COALESCE(is_income, 0) = 0 ORDER BY name ASC",
+        "refresh": 1,
+        "regex": "",
+        "skipUrlSync": false,
+        "sort": 1,
+        "type": "query"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-90d",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30m",
+      "1h",
+      "2h",
+      "1d"
+    ]
+  },
+  "timezone": "browser",
+  "title": "02 · Cash Flow, Budgeting & Spend Intelligence",
+  "uid": "fin-02-cashflow",
+  "version": 1
+}

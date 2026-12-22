@@ -1,0 +1,409 @@
+"""Page 03: Balance Sheet, Liquidity Ladder & Tax Location (fin-03-assets)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..common import (
+    ANCHOR_CTE,
+    NON_TRANSFER_GUARD,
+    SPLIT_TX_GUARD,
+    make_dashboard,
+    owner_filter,
+    stat_panel,
+    table_panel,
+    timeseries_panel,
+    unit_override,
+    var_custom,
+    var_owner,
+    var_tax_haircut,
+)
+
+
+def build_assets_dashboard() -> dict[str, Any]:
+    own_v = owner_filter("v.owner")
+    own_m = owner_filter("m.owner")
+    liq_v = "(LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')"
+    liq_m = "(LOWER('$liquidity_tier') = 'all' OR m.liquidity_tier = '$liquidity_tier')"
+    tax_v = "(LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')"
+    tax_m = "(LOWER('$tax_treatment') = 'all' OR m.tax_treatment = '$tax_treatment')"
+    haircut = "CAST('$tax_haircut_pct' AS REAL)"
+
+    after_tax_expr = (
+        f"CASE WHEN v.tax_treatment = 'pre_tax_deferred' "
+        f"THEN v.balance_usd * (1.0 - ({haircut} / 100.0)) ELSE v.balance_usd END"
+    )
+
+    panels = [
+        # 1. Gross Open Assets
+        stat_panel(
+            panel_id=301,
+            title="Gross Open Assets (Filtered)",
+            description="Total gross market value of open asset accounts matching selected Owner, Liquidity Tier, and Tax Treatment.",
+            grid_pos={"h": 4, "w": 6, "x": 0, "y": 0},
+            thresholds=[
+                {"color": "blue", "value": None},
+                {"color": "green", "value": 100000},
+            ],
+            sql=f"""
+SELECT
+  ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS "Gross Assets ($)"
+FROM v_account_classification v
+WHERE v.is_closed = 0
+  AND v.side = 'asset'
+  AND {own_v}
+  AND {liq_v}
+  AND {tax_v}
+""",
+        ),
+        # 2. After-Tax Spendable Assets
+        stat_panel(
+            panel_id=302,
+            title="After-Tax Spendable Assets",
+            description="Open assets after applying the selected Pre-Tax Haircut % to pre-tax deferred retirement accounts.",
+            grid_pos={"h": 4, "w": 6, "x": 6, "y": 0},
+            thresholds=[
+                {"color": "blue", "value": None},
+                {"color": "green", "value": 100000},
+            ],
+            sql=f"""
+SELECT
+  ROUND(COALESCE(SUM({after_tax_expr}), 0.0), 2) AS "After-Tax Assets ($)"
+FROM v_account_classification v
+WHERE v.is_closed = 0
+  AND v.side = 'asset'
+  AND {own_v}
+  AND {liq_v}
+  AND {tax_v}
+""",
+        ),
+        # 3. Investable FIRE Portfolio (After-Tax)
+        stat_panel(
+            panel_id=303,
+            title="Investable FIRE Portfolio (After-Tax)",
+            description="Open investable portfolio accounts (include_in_fire_portfolio = 1) valued after Pre-Tax Haircut %.",
+            grid_pos={"h": 4, "w": 6, "x": 12, "y": 0},
+            thresholds=[
+                {"color": "yellow", "value": None},
+                {"color": "green", "value": 150000},
+            ],
+            sql=f"""
+SELECT
+  ROUND(COALESCE(SUM({after_tax_expr}), 0.0), 2) AS "Investable After-Tax ($)"
+FROM v_account_classification v
+WHERE v.is_closed = 0
+  AND v.side = 'asset'
+  AND v.include_in_fire_portfolio = 1
+  AND {own_v}
+  AND {liq_v}
+  AND {tax_v}
+""",
+        ),
+        # 4. Penalty-Free Bridge Assets (Pre-59.5)
+        stat_panel(
+            panel_id=304,
+            title="Penalty-Free Bridge Assets (Pre-59.5)",
+            description="Accessible T0–T3 assets with 0% early withdrawal penalty (checking, HYSA, taxable brokerage, Roth contributions).",
+            grid_pos={"h": 4, "w": 6, "x": 18, "y": 0},
+            thresholds=[
+                {"color": "yellow", "value": None},
+                {"color": "green", "value": 75000},
+            ],
+            sql=f"""
+SELECT
+  ROUND(COALESCE(SUM({after_tax_expr}), 0.0), 2) AS "Penalty-Free Bridge ($)"
+FROM v_account_classification v
+WHERE v.is_closed = 0
+  AND v.side = 'asset'
+  AND v.liquidity_tier IN ('T0_instant', 'T1_near_cash', 'T2_taxable_liquid', 'T3_penalty_accessible')
+  AND v.early_withdrawal_penalty_pct = 0.0
+  AND {own_v}
+  AND {liq_v}
+  AND {tax_v}
+""",
+        ),
+        # 5. Liquidity Ladder (T0..T5 + L0..L3)
+        table_panel(
+            panel_id=305,
+            title="Liquidity Ladder (T0 Instant -> T5 Illiquid & Liability Tiers)",
+            description="Groups open accounts by liquidity_rank showing gross balance, after-tax value, cumulative liquidity, and months of core burn covered.",
+            grid_pos={"h": 8, "w": 12, "x": 0, "y": 4},
+            sql=f"""
+WITH {ANCHOR_CTE},
+core_burn AS (
+  SELECT MAX(1.0, COALESCE(-SUM(t.amount) / 100.0, 0.0) / 3.0) AS monthly_burn
+  FROM transactions t
+  JOIN accounts a ON t.acct = a.id
+  JOIN meta_categories mc ON t.category = mc.category_id
+  LEFT JOIN payees p ON t.description = p.id
+  CROSS JOIN anchor_dt ad
+  WHERE {SPLIT_TX_GUARD}
+    AND COALESCE(a.tombstone, 0) = 0
+    AND COALESCE(a.offbudget, 0) = 0
+    AND {NON_TRANSFER_GUARD}
+    AND mc.include_in_core_burn = 1
+    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)
+    AND t.date <= ad.max_d
+),
+tiers AS (
+  SELECT
+    v.liquidity_tier,
+    MIN(v.liquidity_rank) AS rank_num,
+    COUNT(*) AS acct_cnt,
+    ROUND(SUM(v.balance_usd), 2) AS gross_usd,
+    ROUND(SUM({after_tax_expr}), 2) AS after_tax_usd
+  FROM v_account_classification v
+  WHERE v.is_closed = 0
+    AND {own_v}
+    AND {liq_v}
+    AND {tax_v}
+  GROUP BY v.liquidity_tier
+)
+SELECT
+  t.liquidity_tier AS "Liquidity Tier",
+  t.acct_cnt AS "Accts",
+  t.gross_usd AS "Gross ($)",
+  t.after_tax_usd AS "After-Tax ($)",
+  ROUND(SUM(t.after_tax_usd) OVER (ORDER BY t.rank_num ASC), 2) AS "Cumulative ($)",
+  ROUND(t.after_tax_usd / cb.monthly_burn, 1) AS "Months Burn"
+FROM tiers t
+CROSS JOIN core_burn cb
+ORDER BY t.rank_num ASC
+""",
+            overrides=[
+                unit_override("Gross ($)", "currencyUSD"),
+                unit_override("After-Tax ($)", "currencyUSD"),
+                unit_override("Cumulative ($)", "currencyUSD"),
+                unit_override("Months Burn", "suffix: mo"),
+            ],
+        ),
+        # 6. Tax Location Efficiency Matrix
+        table_panel(
+            panel_id=306,
+            title="Tax Location Efficiency Matrix (Open Assets)",
+            description="Compares Gross Assets, Embedded Deferred Tax Haircut, After-Tax Spendable Value, and % Allocation across tax buckets.",
+            grid_pos={"h": 8, "w": 12, "x": 12, "y": 4},
+            sql=f"""
+WITH buckets AS (
+  SELECT
+    v.tax_treatment,
+    COUNT(*) AS acct_cnt,
+    SUM(v.balance_usd) AS gross_usd,
+    SUM({after_tax_expr}) AS after_tax_usd
+  FROM v_account_classification v
+  WHERE v.is_closed = 0
+    AND v.side = 'asset'
+    AND {own_v}
+    AND {liq_v}
+    AND {tax_v}
+  GROUP BY v.tax_treatment
+),
+tot AS (
+  SELECT COALESCE(SUM(gross_usd), 0.0) AS total_gross FROM buckets
+)
+SELECT
+  b.tax_treatment AS "Tax Treatment",
+  b.acct_cnt AS "Accts",
+  ROUND(b.gross_usd, 2) AS "Gross ($)",
+  ROUND(b.gross_usd - b.after_tax_usd, 2) AS "Est. Tax Haircut ($)",
+  ROUND(b.after_tax_usd, 2) AS "After-Tax ($)",
+  ROUND(CASE WHEN t.total_gross > 0 THEN (b.gross_usd / t.total_gross) * 100.0 ELSE 0.0 END, 1) AS "Share (%)"
+FROM buckets b
+CROSS JOIN tot t
+ORDER BY b.gross_usd DESC
+""",
+            overrides=[
+                unit_override("Gross ($)", "currencyUSD"),
+                unit_override("Est. Tax Haircut ($)", "currencyUSD"),
+                unit_override("After-Tax ($)", "currencyUSD"),
+                unit_override("Share (%)", "percent"),
+            ],
+        ),
+        # 7. Monthly Net Worth & Investable Portfolio History
+        timeseries_panel(
+            panel_id=307,
+            title="Monthly Net Worth & Investable Portfolio Trajectory",
+            description="End-of-month running Total Net Worth, After-Tax Financial Net Worth (excl. vehicles), and Investable Portfolio reconstructed from split-safe transactions.",
+            grid_pos={"h": 8, "w": 12, "x": 0, "y": 12},
+            sql=f"""
+WITH monthly_deltas AS (
+  SELECT
+    substr(CAST(t.date AS TEXT), 1, 4) || '-' || substr(CAST(t.date AS TEXT), 5, 2) || '-01' AS m_iso,
+    SUM(t.amount) / 100.0 AS total_delta,
+    SUM(
+      CASE
+        WHEN m.asset_class = 'vehicle' THEN 0.0
+        WHEN m.tax_treatment = 'pre_tax_deferred' THEN (t.amount / 100.0) * (1.0 - ({haircut} / 100.0))
+        ELSE (t.amount / 100.0)
+      END
+    ) AS fin_after_tax_delta,
+    SUM(CASE WHEN m.include_in_fire_portfolio = 1 THEN t.amount / 100.0 ELSE 0.0 END) AS inv_delta
+  FROM transactions t
+  JOIN meta_accounts m ON t.acct = m.account_id
+  WHERE {SPLIT_TX_GUARD}
+    AND m.is_closed = 0
+    AND {own_m}
+    AND {liq_m}
+    AND {tax_m}
+    AND t.date IS NOT NULL
+  GROUP BY 1
+)
+SELECT
+  CAST(strftime('%s', m_iso) AS INTEGER) AS time,
+  ROUND(SUM(total_delta) OVER (ORDER BY m_iso ASC), 2) AS "Total Net Worth ($)",
+  ROUND(SUM(fin_after_tax_delta) OVER (ORDER BY m_iso ASC), 2) AS "After-Tax Financial NW ($)",
+  ROUND(SUM(inv_delta) OVER (ORDER BY m_iso ASC), 2) AS "Investable Portfolio ($)"
+FROM monthly_deltas
+ORDER BY time ASC
+""",
+            overrides=[
+                {"matcher": {"id": "byName", "options": "Total Net Worth ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "green", "mode": "fixed"}}]},
+                {"matcher": {"id": "byName", "options": "After-Tax Financial NW ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "blue", "mode": "fixed"}}]},
+                {"matcher": {"id": "byName", "options": "Investable Portfolio ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "purple", "mode": "fixed"}}]},
+            ],
+        ),
+        # 8. Sector & Asset-Class Exposure Matrix (Normalized meta_account_sectors)
+        table_panel(
+            panel_id=308,
+            title="Sector Exposure & Earner Industry Correlation",
+            description="Weighted asset exposure from normalized meta_account_sectors joined to meta_household_earners to flag career/portfolio double-jeopardy.",
+            grid_pos={"h": 8, "w": 12, "x": 12, "y": 12},
+            sql=f"""
+WITH earner_sec AS (
+  SELECT LOWER(industry_sector) AS industry_sector, GROUP_CONCAT(label, ', ') AS earners
+  FROM meta_household_earners
+  GROUP BY LOWER(industry_sector)
+),
+filtered_tot AS (
+  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS tot_usd
+  FROM v_account_classification v
+  WHERE v.is_closed = 0 AND v.side = 'asset' AND {own_v} AND {liq_v} AND {tax_v}
+)
+SELECT
+  s.sector AS "Sector",
+  ROUND(SUM(v.balance_usd * s.weight), 2) AS "Exposure ($)",
+  ROUND(CASE WHEN ft.tot_usd > 0 THEN (SUM(v.balance_usd * s.weight) / ft.tot_usd) * 100.0 ELSE 0.0 END, 1) AS "% of Filtered Assets",
+  COALESCE(es.earners, '-') AS "Correlated Earners",
+  CASE
+    WHEN es.earners IS NOT NULL AND ft.tot_usd > 0 AND (SUM(v.balance_usd * s.weight) / ft.tot_usd) >= 0.15 THEN '🚨 DOUBLE JEOPARDY'
+    WHEN es.earners IS NOT NULL THEN '🟡 CORRELATED'
+    ELSE '🟢 DIVERSIFIED'
+  END AS "Risk Signal"
+FROM meta_account_sectors s
+JOIN v_account_classification v ON v.account_id = s.account_id
+CROSS JOIN filtered_tot ft
+LEFT JOIN earner_sec es ON es.industry_sector = LOWER(s.sector)
+WHERE v.is_closed = 0
+  AND v.side = 'asset'
+  AND {own_v}
+  AND {liq_v}
+  AND {tax_v}
+GROUP BY s.sector, es.earners, ft.tot_usd
+HAVING SUM(v.balance_usd * s.weight) > 0
+ORDER BY "Exposure ($)" DESC
+""",
+            overrides=[
+                unit_override("Exposure ($)", "currencyUSD"),
+                unit_override("% of Filtered Assets", "percent"),
+                {"matcher": {"id": "byName", "options": "Risk Signal"}, "properties": [{"id": "custom.align", "value": "center"}]},
+            ],
+        ),
+        # 9. Global Account Directory, Investment Gain & Metadata Audit
+        table_panel(
+            panel_id=309,
+            title="Global Account Directory, Investment Basis & Metadata Audit",
+            description="Every open account classified via finance-meta with gross/after-tax balance, cost basis vs unrealized gain (generalizing brokerage growth tracking), APY, and parse status.",
+            grid_pos={"h": 9, "w": 24, "x": 0, "y": 20},
+            sql=f"""
+WITH xfer_basis AS (
+  SELECT
+    t.acct AS account_id,
+    ROUND(SUM(CASE WHEN t.transferred_id IS NOT NULL OR (p.transfer_acct IS NOT NULL AND p.transfer_acct != '') THEN t.amount ELSE 0 END) / 100.0, 2) AS net_transfers_usd
+  FROM transactions t
+  LEFT JOIN payees p ON t.description = p.id
+  WHERE {SPLIT_TX_GUARD}
+  GROUP BY t.acct
+)
+SELECT
+  v.account_name AS "Account",
+  UPPER(v.owner) AS "Owner",
+  v.account_type AS "Type",
+  v.liquidity_tier AS "Liquidity Tier",
+  v.tax_treatment AS "Tax Bucket",
+  v.balance_usd AS "Gross ($)",
+  ROUND({after_tax_expr}, 2) AS "After-Tax ($)",
+  CASE
+    WHEN v.include_in_fire_portfolio = 1 THEN COALESCE(v.cost_basis_override_usd, xb.net_transfers_usd)
+    ELSE NULL
+  END AS "Cost Basis ($)",
+  CASE
+    WHEN v.include_in_fire_portfolio = 1 AND COALESCE(v.cost_basis_override_usd, xb.net_transfers_usd) > 0
+      THEN ROUND(v.balance_usd - COALESCE(v.cost_basis_override_usd, xb.net_transfers_usd), 2)
+    ELSE NULL
+  END AS "Est. Gain ($)",
+  v.apy_pct AS "APY (%)",
+  CASE WHEN v.parse_status = 'ok' THEN '🟢 Classified' ELSE '🟡 ' || v.parse_status END AS "Meta Status"
+FROM v_account_classification v
+LEFT JOIN xfer_basis xb ON xb.account_id = v.account_id
+WHERE v.is_closed = 0
+  AND {own_v}
+  AND {liq_v}
+  AND {tax_v}
+ORDER BY v.liquidity_rank ASC, v.balance_usd DESC
+""",
+            overrides=[
+                unit_override("Gross ($)", "currencyUSD"),
+                unit_override("After-Tax ($)", "currencyUSD"),
+                unit_override("Cost Basis ($)", "currencyUSD"),
+                unit_override("Est. Gain ($)", "currencyUSD"),
+                unit_override("APY (%)", "percent"),
+                {"matcher": {"id": "byName", "options": "Meta Status"}, "properties": [{"id": "custom.align", "value": "center"}]},
+            ],
+        ),
+    ]
+
+    variables = [
+        var_owner(),
+        var_custom(
+            name="liquidity_tier",
+            label="Liquidity Tier",
+            options=[
+                ("All", "all"),
+                ("T0 Instant", "T0_instant"),
+                ("T1 Near Cash", "T1_near_cash"),
+                ("T2 Taxable Liquid", "T2_taxable_liquid"),
+                ("T3 Penalty-Accessible", "T3_penalty_accessible"),
+                ("T4 Locked Retirement", "T4_locked_retirement"),
+                ("T5 Illiquid Physical", "T5_illiquid_physical"),
+                ("L0 CC Float", "L0_revolving_float"),
+                ("L1 Revolving Debt", "L1_revolving_debt"),
+                ("L2 Installment Debt", "L2_short_installment"),
+                ("L3 Long Debt", "L3_long_debt"),
+            ],
+            default_value="all",
+        ),
+        var_custom(
+            name="tax_treatment",
+            label="Tax Bucket",
+            options=[
+                ("All", "all"),
+                ("Roth Tax-Free", "roth_tax_free"),
+                ("Pre-Tax Deferred", "pre_tax_deferred"),
+                ("Taxable Cap Gains", "taxable_cap_gains"),
+                ("Taxable Interest", "taxable_interest"),
+                ("HSA Triple Tax-Free", "hsa_triple_tax_free"),
+                ("Exempt", "exempt"),
+            ],
+            default_value="all",
+        ),
+        var_tax_haircut("20"),
+    ]
+
+    return make_dashboard(
+        uid="fin-03-assets",
+        title="03 · Balance Sheet, Liquidity Ladder & Tax Location",
+        description="Full asset transparency: liquidity tiering (T0-T5), after-tax value across tax buckets, Net Worth history, normalized sector exposure, and global account directory.",
+        panels=panels,
+        variables=variables,
+        extra_tags=["assets", "liquidity", "tax"],
+    )
