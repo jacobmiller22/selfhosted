@@ -335,9 +335,9 @@
           },
           "format": "table",
           "queryType": "table",
-          "rawSql": "WITH t0 AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS cash_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'T0_instant' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\ncc AS (\n  SELECT\n    COUNT(*) AS card_cnt,\n    COALESCE(SUM(ABS(v.balance_usd)), 0.0) AS float_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'L0_revolving_float' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n)\nSELECT\n  ROUND(t0.cash_usd, 2) AS \"T0 Instant Cash ($)\",\n  cc.card_cnt AS \"Float Cards\",\n  ROUND(cc.float_usd, 2) AS \"Unbilled CC Float ($)\",\n  ROUND(t0.cash_usd - cc.float_usd, 2) AS \"Net T0 Surplus ($)\",\n  ROUND(CASE WHEN cc.float_usd > 0 THEN (t0.cash_usd / cc.float_usd) * 100.0 ELSE 100.0 END, 1) AS \"Coverage (%)\",\n  CASE\n    WHEN t0.cash_usd >= cc.float_usd THEN '🟢 100% COVERED'\n    ELSE '🔴 FLOAT CRUNCH'\n  END AS \"Float Health\"\nFROM t0, cc",
-          "rawQueryText": "WITH t0 AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS cash_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'T0_instant' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\ncc AS (\n  SELECT\n    COUNT(*) AS card_cnt,\n    COALESCE(SUM(ABS(v.balance_usd)), 0.0) AS float_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'L0_revolving_float' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n)\nSELECT\n  ROUND(t0.cash_usd, 2) AS \"T0 Instant Cash ($)\",\n  cc.card_cnt AS \"Float Cards\",\n  ROUND(cc.float_usd, 2) AS \"Unbilled CC Float ($)\",\n  ROUND(t0.cash_usd - cc.float_usd, 2) AS \"Net T0 Surplus ($)\",\n  ROUND(CASE WHEN cc.float_usd > 0 THEN (t0.cash_usd / cc.float_usd) * 100.0 ELSE 100.0 END, 1) AS \"Coverage (%)\",\n  CASE\n    WHEN t0.cash_usd >= cc.float_usd THEN '🟢 100% COVERED'\n    ELSE '🔴 FLOAT CRUNCH'\n  END AS \"Float Health\"\nFROM t0, cc",
-          "queryText": "WITH t0 AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS cash_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'T0_instant' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\ncc AS (\n  SELECT\n    COUNT(*) AS card_cnt,\n    COALESCE(SUM(ABS(v.balance_usd)), 0.0) AS float_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'L0_revolving_float' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n)\nSELECT\n  ROUND(t0.cash_usd, 2) AS \"T0 Instant Cash ($)\",\n  cc.card_cnt AS \"Float Cards\",\n  ROUND(cc.float_usd, 2) AS \"Unbilled CC Float ($)\",\n  ROUND(t0.cash_usd - cc.float_usd, 2) AS \"Net T0 Surplus ($)\",\n  ROUND(CASE WHEN cc.float_usd > 0 THEN (t0.cash_usd / cc.float_usd) * 100.0 ELSE 100.0 END, 1) AS \"Coverage (%)\",\n  CASE\n    WHEN t0.cash_usd >= cc.float_usd THEN '🟢 100% COVERED'\n    ELSE '🔴 FLOAT CRUNCH'\n  END AS \"Float Health\"\nFROM t0, cc",
+          "rawSql": "WITH t0 AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS cash_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'T0_instant' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\ncc AS (\n  SELECT\n    COUNT(*) AS card_cnt,\n    COALESCE(SUM(ABS(v.balance_usd)), 0.0) AS float_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'L0_revolving_float' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n)\nSELECT\n  ROUND(t0.cash_usd, 2) AS \"T0 Cash\",\n  cc.card_cnt AS \"Cards\",\n  ROUND(cc.float_usd, 2) AS \"CC Float\",\n  ROUND(t0.cash_usd - cc.float_usd, 2) AS \"Net T0\",\n  ROUND(CASE WHEN cc.float_usd > 0 THEN (t0.cash_usd / cc.float_usd) * 100.0 ELSE 100.0 END, 1) AS \"Cover %\",\n  CASE\n    WHEN t0.cash_usd >= cc.float_usd THEN '🟢 COVERED'\n    ELSE '🔴 CRUNCH'\n  END AS \"Status\"\nFROM t0, cc",
+          "rawQueryText": "WITH t0 AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS cash_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'T0_instant' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\ncc AS (\n  SELECT\n    COUNT(*) AS card_cnt,\n    COALESCE(SUM(ABS(v.balance_usd)), 0.0) AS float_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'L0_revolving_float' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n)\nSELECT\n  ROUND(t0.cash_usd, 2) AS \"T0 Cash\",\n  cc.card_cnt AS \"Cards\",\n  ROUND(cc.float_usd, 2) AS \"CC Float\",\n  ROUND(t0.cash_usd - cc.float_usd, 2) AS \"Net T0\",\n  ROUND(CASE WHEN cc.float_usd > 0 THEN (t0.cash_usd / cc.float_usd) * 100.0 ELSE 100.0 END, 1) AS \"Cover %\",\n  CASE\n    WHEN t0.cash_usd >= cc.float_usd THEN '🟢 COVERED'\n    ELSE '🔴 CRUNCH'\n  END AS \"Status\"\nFROM t0, cc",
+          "queryText": "WITH t0 AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS cash_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'T0_instant' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\ncc AS (\n  SELECT\n    COUNT(*) AS card_cnt,\n    COALESCE(SUM(ABS(v.balance_usd)), 0.0) AS float_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.liquidity_tier = 'L0_revolving_float' AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n)\nSELECT\n  ROUND(t0.cash_usd, 2) AS \"T0 Cash\",\n  cc.card_cnt AS \"Cards\",\n  ROUND(cc.float_usd, 2) AS \"CC Float\",\n  ROUND(t0.cash_usd - cc.float_usd, 2) AS \"Net T0\",\n  ROUND(CASE WHEN cc.float_usd > 0 THEN (t0.cash_usd / cc.float_usd) * 100.0 ELSE 100.0 END, 1) AS \"Cover %\",\n  CASE\n    WHEN t0.cash_usd >= cc.float_usd THEN '🟢 COVERED'\n    ELSE '🔴 CRUNCH'\n  END AS \"Status\"\nFROM t0, cc",
           "refId": "A"
         }
       ],
@@ -351,7 +351,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "T0 Instant Cash ($)"
+              "options": "T0 Cash"
             },
             "properties": [
               {
@@ -363,7 +363,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Unbilled CC Float ($)"
+              "options": "CC Float"
             },
             "properties": [
               {
@@ -375,7 +375,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Net T0 Surplus ($)"
+              "options": "Net T0"
             },
             "properties": [
               {
@@ -387,7 +387,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Coverage (%)"
+              "options": "Cover %"
             },
             "properties": [
               {
@@ -399,7 +399,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Float Health"
+              "options": "Status"
             },
             "properties": [
               {
@@ -527,9 +527,9 @@
           },
           "format": "table",
           "queryType": "table",
-          "rawSql": "SELECT\n  d.account_name AS \"Liability\",\n  UPPER(d.owner) AS \"Owner\",\n  d.account_type AS \"Type\",\n  d.rate_type AS \"Rate Type\",\n  d.principal_usd AS \"Principal ($)\",\n  d.apr_pct AS \"APR (%)\",\n  d.effective_apr_pct AS \"After-Tax APR (%)\",\n  ROUND(d.effective_apr_pct - CAST('$invest_hurdle_apr' AS REAL), 2) AS \"Spread vs Hurdle (%)\",\n  d.min_payment_usd AS \"Min Pmt ($/mo)\",\n  d.monthly_interest_burn_usd AS \"Interest ($/mo)\",\n  d.annual_interest_burn_usd AS \"Interest ($/yr)\",\n  d.months_to_maturity AS \"Months Left\",\n  CASE\n    WHEN d.pay_in_full_monthly = 1 THEN '✅ FLOAT TRANSACTOR'\n    WHEN d.effective_apr_pct >= CAST('$invest_hurdle_apr' AS REAL) THEN '🔴 PAY OFF ASAP'\n    WHEN d.effective_apr_pct >= 4.0 THEN '🟡 EVALUATE (4%-HURDLE)'\n    ELSE '🟢 MIN PAY & INVEST'\n  END AS \"Strategy Verdict\"\nFROM v_debt_inventory d\nWHERE (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\nORDER BY d.pay_in_full_monthly ASC, d.effective_apr_pct DESC, d.principal_usd DESC",
-          "rawQueryText": "SELECT\n  d.account_name AS \"Liability\",\n  UPPER(d.owner) AS \"Owner\",\n  d.account_type AS \"Type\",\n  d.rate_type AS \"Rate Type\",\n  d.principal_usd AS \"Principal ($)\",\n  d.apr_pct AS \"APR (%)\",\n  d.effective_apr_pct AS \"After-Tax APR (%)\",\n  ROUND(d.effective_apr_pct - CAST('$invest_hurdle_apr' AS REAL), 2) AS \"Spread vs Hurdle (%)\",\n  d.min_payment_usd AS \"Min Pmt ($/mo)\",\n  d.monthly_interest_burn_usd AS \"Interest ($/mo)\",\n  d.annual_interest_burn_usd AS \"Interest ($/yr)\",\n  d.months_to_maturity AS \"Months Left\",\n  CASE\n    WHEN d.pay_in_full_monthly = 1 THEN '✅ FLOAT TRANSACTOR'\n    WHEN d.effective_apr_pct >= CAST('$invest_hurdle_apr' AS REAL) THEN '🔴 PAY OFF ASAP'\n    WHEN d.effective_apr_pct >= 4.0 THEN '🟡 EVALUATE (4%-HURDLE)'\n    ELSE '🟢 MIN PAY & INVEST'\n  END AS \"Strategy Verdict\"\nFROM v_debt_inventory d\nWHERE (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\nORDER BY d.pay_in_full_monthly ASC, d.effective_apr_pct DESC, d.principal_usd DESC",
-          "queryText": "SELECT\n  d.account_name AS \"Liability\",\n  UPPER(d.owner) AS \"Owner\",\n  d.account_type AS \"Type\",\n  d.rate_type AS \"Rate Type\",\n  d.principal_usd AS \"Principal ($)\",\n  d.apr_pct AS \"APR (%)\",\n  d.effective_apr_pct AS \"After-Tax APR (%)\",\n  ROUND(d.effective_apr_pct - CAST('$invest_hurdle_apr' AS REAL), 2) AS \"Spread vs Hurdle (%)\",\n  d.min_payment_usd AS \"Min Pmt ($/mo)\",\n  d.monthly_interest_burn_usd AS \"Interest ($/mo)\",\n  d.annual_interest_burn_usd AS \"Interest ($/yr)\",\n  d.months_to_maturity AS \"Months Left\",\n  CASE\n    WHEN d.pay_in_full_monthly = 1 THEN '✅ FLOAT TRANSACTOR'\n    WHEN d.effective_apr_pct >= CAST('$invest_hurdle_apr' AS REAL) THEN '🔴 PAY OFF ASAP'\n    WHEN d.effective_apr_pct >= 4.0 THEN '🟡 EVALUATE (4%-HURDLE)'\n    ELSE '🟢 MIN PAY & INVEST'\n  END AS \"Strategy Verdict\"\nFROM v_debt_inventory d\nWHERE (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\nORDER BY d.pay_in_full_monthly ASC, d.effective_apr_pct DESC, d.principal_usd DESC",
+          "rawSql": "SELECT\n  d.account_name AS \"Liability\",\n  UPPER(d.owner) AS \"Own\",\n  d.account_type AS \"Type\",\n  d.rate_type AS \"Rate\",\n  d.principal_usd AS \"Principal\",\n  d.apr_pct AS \"APR\",\n  d.effective_apr_pct AS \"Eff APR\",\n  ROUND(d.effective_apr_pct - CAST('$invest_hurdle_apr' AS REAL), 2) AS \"vs Hurdle\",\n  d.min_payment_usd AS \"Min/mo\",\n  d.monthly_interest_burn_usd AS \"Int/mo\",\n  d.months_to_maturity AS \"Mo Left\",\n  CASE\n    WHEN d.pay_in_full_monthly = 1 THEN '✅ FLOAT'\n    WHEN d.effective_apr_pct >= CAST('$invest_hurdle_apr' AS REAL) THEN '🔴 PAY OFF'\n    WHEN d.effective_apr_pct >= 4.0 THEN '🟡 EVALUATE'\n    ELSE '🟢 INVEST'\n  END AS \"Verdict\"\nFROM v_debt_inventory d\nWHERE (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\nORDER BY d.pay_in_full_monthly ASC, d.effective_apr_pct DESC, d.principal_usd DESC",
+          "rawQueryText": "SELECT\n  d.account_name AS \"Liability\",\n  UPPER(d.owner) AS \"Own\",\n  d.account_type AS \"Type\",\n  d.rate_type AS \"Rate\",\n  d.principal_usd AS \"Principal\",\n  d.apr_pct AS \"APR\",\n  d.effective_apr_pct AS \"Eff APR\",\n  ROUND(d.effective_apr_pct - CAST('$invest_hurdle_apr' AS REAL), 2) AS \"vs Hurdle\",\n  d.min_payment_usd AS \"Min/mo\",\n  d.monthly_interest_burn_usd AS \"Int/mo\",\n  d.months_to_maturity AS \"Mo Left\",\n  CASE\n    WHEN d.pay_in_full_monthly = 1 THEN '✅ FLOAT'\n    WHEN d.effective_apr_pct >= CAST('$invest_hurdle_apr' AS REAL) THEN '🔴 PAY OFF'\n    WHEN d.effective_apr_pct >= 4.0 THEN '🟡 EVALUATE'\n    ELSE '🟢 INVEST'\n  END AS \"Verdict\"\nFROM v_debt_inventory d\nWHERE (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\nORDER BY d.pay_in_full_monthly ASC, d.effective_apr_pct DESC, d.principal_usd DESC",
+          "queryText": "SELECT\n  d.account_name AS \"Liability\",\n  UPPER(d.owner) AS \"Own\",\n  d.account_type AS \"Type\",\n  d.rate_type AS \"Rate\",\n  d.principal_usd AS \"Principal\",\n  d.apr_pct AS \"APR\",\n  d.effective_apr_pct AS \"Eff APR\",\n  ROUND(d.effective_apr_pct - CAST('$invest_hurdle_apr' AS REAL), 2) AS \"vs Hurdle\",\n  d.min_payment_usd AS \"Min/mo\",\n  d.monthly_interest_burn_usd AS \"Int/mo\",\n  d.months_to_maturity AS \"Mo Left\",\n  CASE\n    WHEN d.pay_in_full_monthly = 1 THEN '✅ FLOAT'\n    WHEN d.effective_apr_pct >= CAST('$invest_hurdle_apr' AS REAL) THEN '🔴 PAY OFF'\n    WHEN d.effective_apr_pct >= 4.0 THEN '🟡 EVALUATE'\n    ELSE '🟢 INVEST'\n  END AS \"Verdict\"\nFROM v_debt_inventory d\nWHERE (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\nORDER BY d.pay_in_full_monthly ASC, d.effective_apr_pct DESC, d.principal_usd DESC",
           "refId": "A"
         }
       ],
@@ -543,7 +543,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Principal ($)"
+              "options": "Principal"
             },
             "properties": [
               {
@@ -555,7 +555,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "APR (%)"
+              "options": "APR"
             },
             "properties": [
               {
@@ -567,7 +567,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "After-Tax APR (%)"
+              "options": "Eff APR"
             },
             "properties": [
               {
@@ -579,7 +579,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Spread vs Hurdle (%)"
+              "options": "vs Hurdle"
             },
             "properties": [
               {
@@ -591,7 +591,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Min Pmt ($/mo)"
+              "options": "Min/mo"
             },
             "properties": [
               {
@@ -603,7 +603,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Interest ($/mo)"
+              "options": "Int/mo"
             },
             "properties": [
               {
@@ -615,19 +615,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Interest ($/yr)"
-            },
-            "properties": [
-              {
-                "id": "unit",
-                "value": "currencyUSD"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "Strategy Verdict"
+              "options": "Verdict"
             },
             "properties": [
               {
@@ -665,9 +653,9 @@
           },
           "format": "table",
           "queryType": "table",
-          "rawSql": "WITH RECURSIVE\ntarget_debts AS (\n  SELECT\n    d.account_id,\n    d.account_name,\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    d.effective_apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n),\nbase_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - t.base_pmt),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM base_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\naccel_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - (t.base_pmt + CAST('$extra_monthly_payment' AS REAL))),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM accel_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nbase_end AS (\n  SELECT account_id, MAX(m) AS base_months, MAX(cum_int) AS base_int FROM base_sim GROUP BY account_id\n),\naccel_end AS (\n  SELECT account_id, MAX(m) AS accel_months, MAX(cum_int) AS accel_int FROM accel_sim GROUP BY account_id\n)\nSELECT\n  t.account_name AS \"Liability\",\n  ROUND(t.bal0, 2) AS \"Principal ($)\",\n  t.effective_apr_pct AS \"After-Tax APR (%)\",\n  ROUND(t.base_pmt, 2) AS \"Base Pmt ($/mo)\",\n  ROUND(t.base_pmt + CAST('$extra_monthly_payment' AS REAL), 2) AS \"Accel Pmt ($/mo)\",\n  b.base_months AS \"Base Months\",\n  a.accel_months AS \"Accel Months\",\n  b.base_months - a.accel_months AS \"Months Shaved\",\n  ROUND(b.base_int, 2) AS \"Base Interest ($)\",\n  ROUND(a.accel_int, 2) AS \"Accel Interest ($)\",\n  ROUND(MAX(0.0, b.base_int - a.accel_int), 2) AS \"Guaranteed Interest Saved ($)\"\nFROM target_debts t\nJOIN base_end b ON b.account_id = t.account_id\nJOIN accel_end a ON a.account_id = t.account_id\nORDER BY t.effective_apr_pct DESC, t.bal0 DESC",
-          "rawQueryText": "WITH RECURSIVE\ntarget_debts AS (\n  SELECT\n    d.account_id,\n    d.account_name,\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    d.effective_apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n),\nbase_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - t.base_pmt),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM base_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\naccel_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - (t.base_pmt + CAST('$extra_monthly_payment' AS REAL))),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM accel_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nbase_end AS (\n  SELECT account_id, MAX(m) AS base_months, MAX(cum_int) AS base_int FROM base_sim GROUP BY account_id\n),\naccel_end AS (\n  SELECT account_id, MAX(m) AS accel_months, MAX(cum_int) AS accel_int FROM accel_sim GROUP BY account_id\n)\nSELECT\n  t.account_name AS \"Liability\",\n  ROUND(t.bal0, 2) AS \"Principal ($)\",\n  t.effective_apr_pct AS \"After-Tax APR (%)\",\n  ROUND(t.base_pmt, 2) AS \"Base Pmt ($/mo)\",\n  ROUND(t.base_pmt + CAST('$extra_monthly_payment' AS REAL), 2) AS \"Accel Pmt ($/mo)\",\n  b.base_months AS \"Base Months\",\n  a.accel_months AS \"Accel Months\",\n  b.base_months - a.accel_months AS \"Months Shaved\",\n  ROUND(b.base_int, 2) AS \"Base Interest ($)\",\n  ROUND(a.accel_int, 2) AS \"Accel Interest ($)\",\n  ROUND(MAX(0.0, b.base_int - a.accel_int), 2) AS \"Guaranteed Interest Saved ($)\"\nFROM target_debts t\nJOIN base_end b ON b.account_id = t.account_id\nJOIN accel_end a ON a.account_id = t.account_id\nORDER BY t.effective_apr_pct DESC, t.bal0 DESC",
-          "queryText": "WITH RECURSIVE\ntarget_debts AS (\n  SELECT\n    d.account_id,\n    d.account_name,\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    d.effective_apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n),\nbase_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - t.base_pmt),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM base_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\naccel_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - (t.base_pmt + CAST('$extra_monthly_payment' AS REAL))),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM accel_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nbase_end AS (\n  SELECT account_id, MAX(m) AS base_months, MAX(cum_int) AS base_int FROM base_sim GROUP BY account_id\n),\naccel_end AS (\n  SELECT account_id, MAX(m) AS accel_months, MAX(cum_int) AS accel_int FROM accel_sim GROUP BY account_id\n)\nSELECT\n  t.account_name AS \"Liability\",\n  ROUND(t.bal0, 2) AS \"Principal ($)\",\n  t.effective_apr_pct AS \"After-Tax APR (%)\",\n  ROUND(t.base_pmt, 2) AS \"Base Pmt ($/mo)\",\n  ROUND(t.base_pmt + CAST('$extra_monthly_payment' AS REAL), 2) AS \"Accel Pmt ($/mo)\",\n  b.base_months AS \"Base Months\",\n  a.accel_months AS \"Accel Months\",\n  b.base_months - a.accel_months AS \"Months Shaved\",\n  ROUND(b.base_int, 2) AS \"Base Interest ($)\",\n  ROUND(a.accel_int, 2) AS \"Accel Interest ($)\",\n  ROUND(MAX(0.0, b.base_int - a.accel_int), 2) AS \"Guaranteed Interest Saved ($)\"\nFROM target_debts t\nJOIN base_end b ON b.account_id = t.account_id\nJOIN accel_end a ON a.account_id = t.account_id\nORDER BY t.effective_apr_pct DESC, t.bal0 DESC",
+          "rawSql": "WITH RECURSIVE\ntarget_debts AS (\n  SELECT\n    d.account_id,\n    d.account_name,\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    d.effective_apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n),\nbase_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - t.base_pmt),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM base_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\naccel_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - (t.base_pmt + CAST('$extra_monthly_payment' AS REAL))),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM accel_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nbase_end AS (\n  SELECT account_id, MAX(m) AS base_months, MAX(cum_int) AS base_int FROM base_sim GROUP BY account_id\n),\naccel_end AS (\n  SELECT account_id, MAX(m) AS accel_months, MAX(cum_int) AS accel_int FROM accel_sim GROUP BY account_id\n)\nSELECT\n  t.account_name AS \"Liability\",\n  ROUND(t.bal0, 2) AS \"Principal\",\n  t.effective_apr_pct AS \"Eff APR\",\n  ROUND(t.base_pmt, 2) AS \"Base/mo\",\n  ROUND(t.base_pmt + CAST('$extra_monthly_payment' AS REAL), 2) AS \"Accel/mo\",\n  b.base_months AS \"Base Mo\",\n  a.accel_months AS \"Accel Mo\",\n  b.base_months - a.accel_months AS \"Saved Mo\",\n  ROUND(b.base_int, 2) AS \"Base Int\",\n  ROUND(a.accel_int, 2) AS \"Accel Int\",\n  ROUND(MAX(0.0, b.base_int - a.accel_int), 2) AS \"Int Saved\"\nFROM target_debts t\nJOIN base_end b ON b.account_id = t.account_id\nJOIN accel_end a ON a.account_id = t.account_id\nORDER BY t.effective_apr_pct DESC, t.bal0 DESC",
+          "rawQueryText": "WITH RECURSIVE\ntarget_debts AS (\n  SELECT\n    d.account_id,\n    d.account_name,\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    d.effective_apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n),\nbase_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - t.base_pmt),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM base_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\naccel_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - (t.base_pmt + CAST('$extra_monthly_payment' AS REAL))),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM accel_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nbase_end AS (\n  SELECT account_id, MAX(m) AS base_months, MAX(cum_int) AS base_int FROM base_sim GROUP BY account_id\n),\naccel_end AS (\n  SELECT account_id, MAX(m) AS accel_months, MAX(cum_int) AS accel_int FROM accel_sim GROUP BY account_id\n)\nSELECT\n  t.account_name AS \"Liability\",\n  ROUND(t.bal0, 2) AS \"Principal\",\n  t.effective_apr_pct AS \"Eff APR\",\n  ROUND(t.base_pmt, 2) AS \"Base/mo\",\n  ROUND(t.base_pmt + CAST('$extra_monthly_payment' AS REAL), 2) AS \"Accel/mo\",\n  b.base_months AS \"Base Mo\",\n  a.accel_months AS \"Accel Mo\",\n  b.base_months - a.accel_months AS \"Saved Mo\",\n  ROUND(b.base_int, 2) AS \"Base Int\",\n  ROUND(a.accel_int, 2) AS \"Accel Int\",\n  ROUND(MAX(0.0, b.base_int - a.accel_int), 2) AS \"Int Saved\"\nFROM target_debts t\nJOIN base_end b ON b.account_id = t.account_id\nJOIN accel_end a ON a.account_id = t.account_id\nORDER BY t.effective_apr_pct DESC, t.bal0 DESC",
+          "queryText": "WITH RECURSIVE\ntarget_debts AS (\n  SELECT\n    d.account_id,\n    d.account_name,\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    d.effective_apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n),\nbase_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - t.base_pmt),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM base_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\naccel_sim(account_id, m, bal, cum_int) AS (\n  SELECT account_id, 0, bal0, 0.0 FROM target_debts\n  UNION ALL\n  SELECT\n    s.account_id,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (t.apr_pct / 100.0) / 12.0) - (t.base_pmt + CAST('$extra_monthly_payment' AS REAL))),\n    s.cum_int + (s.bal * (t.apr_pct / 100.0) / 12.0)\n  FROM accel_sim s\n  JOIN target_debts t ON t.account_id = s.account_id\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nbase_end AS (\n  SELECT account_id, MAX(m) AS base_months, MAX(cum_int) AS base_int FROM base_sim GROUP BY account_id\n),\naccel_end AS (\n  SELECT account_id, MAX(m) AS accel_months, MAX(cum_int) AS accel_int FROM accel_sim GROUP BY account_id\n)\nSELECT\n  t.account_name AS \"Liability\",\n  ROUND(t.bal0, 2) AS \"Principal\",\n  t.effective_apr_pct AS \"Eff APR\",\n  ROUND(t.base_pmt, 2) AS \"Base/mo\",\n  ROUND(t.base_pmt + CAST('$extra_monthly_payment' AS REAL), 2) AS \"Accel/mo\",\n  b.base_months AS \"Base Mo\",\n  a.accel_months AS \"Accel Mo\",\n  b.base_months - a.accel_months AS \"Saved Mo\",\n  ROUND(b.base_int, 2) AS \"Base Int\",\n  ROUND(a.accel_int, 2) AS \"Accel Int\",\n  ROUND(MAX(0.0, b.base_int - a.accel_int), 2) AS \"Int Saved\"\nFROM target_debts t\nJOIN base_end b ON b.account_id = t.account_id\nJOIN accel_end a ON a.account_id = t.account_id\nORDER BY t.effective_apr_pct DESC, t.bal0 DESC",
           "refId": "A"
         }
       ],
@@ -681,7 +669,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Principal ($)"
+              "options": "Principal"
             },
             "properties": [
               {
@@ -693,7 +681,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "After-Tax APR (%)"
+              "options": "Eff APR"
             },
             "properties": [
               {
@@ -705,7 +693,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Base Pmt ($/mo)"
+              "options": "Base/mo"
             },
             "properties": [
               {
@@ -717,7 +705,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Accel Pmt ($/mo)"
+              "options": "Accel/mo"
             },
             "properties": [
               {
@@ -729,7 +717,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Base Interest ($)"
+              "options": "Base Int"
             },
             "properties": [
               {
@@ -741,7 +729,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Accel Interest ($)"
+              "options": "Accel Int"
             },
             "properties": [
               {
@@ -753,7 +741,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Guaranteed Interest Saved ($)"
+              "options": "Int Saved"
             },
             "properties": [
               {

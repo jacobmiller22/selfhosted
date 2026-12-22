@@ -472,7 +472,7 @@ class TestFinancialIntelligenceDashboardSuite(unittest.TestCase):
 
         con = sqlite3.connect(":memory:")
         fin_fixture._seed_raw_actual_schema(con)
-        fin_fixture._seed_enriched_views_and_meta(con, exported_epoch=1766400000)
+        fin_fixture._seed_enriched_views_and_meta(con, exported_epoch=1797940800)
         cur = con.cursor()
 
         # Substitute every template variable with realistic values across all 5 dashboards

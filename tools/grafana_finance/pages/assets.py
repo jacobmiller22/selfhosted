@@ -160,21 +160,21 @@ tiers AS (
   GROUP BY v.liquidity_tier
 )
 SELECT
-  t.liquidity_tier AS "Liquidity Tier",
+  t.liquidity_tier AS "Tier",
   t.acct_cnt AS "Accts",
-  t.gross_usd AS "Gross ($)",
-  t.after_tax_usd AS "After-Tax ($)",
-  ROUND(SUM(t.after_tax_usd) OVER (ORDER BY t.rank_num ASC), 2) AS "Cumulative ($)",
-  ROUND(t.after_tax_usd / cb.monthly_burn, 1) AS "Months Burn"
+  t.gross_usd AS "Gross",
+  t.after_tax_usd AS "After-Tax",
+  ROUND(SUM(t.after_tax_usd) OVER (ORDER BY t.rank_num ASC), 2) AS "Cumul.",
+  ROUND(t.after_tax_usd / cb.monthly_burn, 1) AS "Burn Mo"
 FROM tiers t
 CROSS JOIN core_burn cb
 ORDER BY t.rank_num ASC
 """,
             overrides=[
-                unit_override("Gross ($)", "currencyUSD"),
-                unit_override("After-Tax ($)", "currencyUSD"),
-                unit_override("Cumulative ($)", "currencyUSD"),
-                unit_override("Months Burn", "suffix: mo"),
+                unit_override("Gross", "currencyUSD"),
+                unit_override("After-Tax", "currencyUSD"),
+                unit_override("Cumul.", "currencyUSD"),
+                unit_override("Burn Mo", "suffix: mo"),
             ],
         ),
         # 6. Tax Location Efficiency Matrix
@@ -202,21 +202,21 @@ tot AS (
   SELECT COALESCE(SUM(gross_usd), 0.0) AS total_gross FROM buckets
 )
 SELECT
-  b.tax_treatment AS "Tax Treatment",
+  b.tax_treatment AS "Tax Bucket",
   b.acct_cnt AS "Accts",
-  ROUND(b.gross_usd, 2) AS "Gross ($)",
-  ROUND(b.gross_usd - b.after_tax_usd, 2) AS "Est. Tax Haircut ($)",
-  ROUND(b.after_tax_usd, 2) AS "After-Tax ($)",
-  ROUND(CASE WHEN t.total_gross > 0 THEN (b.gross_usd / t.total_gross) * 100.0 ELSE 0.0 END, 1) AS "Share (%)"
+  ROUND(b.gross_usd, 2) AS "Gross",
+  ROUND(b.gross_usd - b.after_tax_usd, 2) AS "Haircut",
+  ROUND(b.after_tax_usd, 2) AS "After-Tax",
+  ROUND(CASE WHEN t.total_gross > 0 THEN (b.gross_usd / t.total_gross) * 100.0 ELSE 0.0 END, 1) AS "Share %"
 FROM buckets b
 CROSS JOIN tot t
 ORDER BY b.gross_usd DESC
 """,
             overrides=[
-                unit_override("Gross ($)", "currencyUSD"),
-                unit_override("Est. Tax Haircut ($)", "currencyUSD"),
-                unit_override("After-Tax ($)", "currencyUSD"),
-                unit_override("Share (%)", "percent"),
+                unit_override("Gross", "currencyUSD"),
+                unit_override("Haircut", "currencyUSD"),
+                unit_override("After-Tax", "currencyUSD"),
+                unit_override("Share %", "percent"),
             ],
         ),
         # 7. Monthly Net Worth & Investable Portfolio History
@@ -308,12 +308,109 @@ ORDER BY "Exposure ($)" DESC
                 {"matcher": {"id": "byName", "options": "Risk Signal"}, "properties": [{"id": "custom.align", "value": "center"}]},
             ],
         ),
-        # 9. Global Account Directory, Investment Gain & Metadata Audit
+        # 9. Tech Career x Implicit S&P 500 Tech Exposure & US/Intl Split ("When It Rains, It Pours")
+        table_panel(
+            panel_id=310,
+            title="When It Rains, It Pours: Tech Career × Implicit S&P 500 Tech & US/Intl Split",
+            description="Surfaces ~30% implicit Tech weight embedded inside broad_us_equity index funds alongside Tech-sector earner income, plus US vs International equity diversification.",
+            grid_pos={"h": 7, "w": 24, "x": 0, "y": 20},
+            sql=f"""
+WITH inv_sec AS (
+  SELECT
+    LOWER(s.sector) AS sector,
+    SUM(v.balance_usd * s.weight) AS usd
+  FROM meta_account_sectors s
+  JOIN v_account_classification v ON v.account_id = s.account_id
+  WHERE v.is_closed = 0
+    AND v.side = 'asset'
+    AND v.include_in_fire_portfolio = 1
+    AND {own_v}
+    AND {liq_v}
+    AND {tax_v}
+  GROUP BY LOWER(s.sector)
+),
+agg AS (
+  SELECT
+    COALESCE(SUM(usd), 0.0) AS total_inv,
+    COALESCE(SUM(CASE WHEN sector IN ('tech', 'employer_stock') THEN usd ELSE 0.0 END), 0.0) AS direct_tech,
+    COALESCE(SUM(CASE WHEN sector = 'broad_us_equity' THEN usd * 0.30 ELSE 0.0 END), 0.0) AS implicit_sp500_tech,
+    COALESCE(SUM(CASE WHEN sector = 'broad_us_equity' THEN usd * 0.70 ELSE 0.0 END), 0.0) AS us_non_tech_eq,
+    COALESCE(SUM(CASE WHEN sector = 'broad_intl_equity' THEN usd ELSE 0.0 END), 0.0) AS intl_eq,
+    COALESCE(SUM(CASE WHEN sector IN ('bonds_treasury', 'bonds_corp') THEN usd ELSE 0.0 END), 0.0) AS bonds_usd
+  FROM inv_sec
+),
+tech_earners AS (
+  SELECT COALESCE(GROUP_CONCAT(label, ', '), 'None') AS earners
+  FROM meta_household_earners
+  WHERE LOWER(industry_sector) = 'tech'
+)
+SELECT
+  1 AS ord,
+  'Effective Tech Exposure (Direct + ~30% Implicit S&P 500)' AS "Exposure Dimension",
+  ROUND(a.direct_tech, 2) AS "Direct ($)",
+  ROUND(a.implicit_sp500_tech, 2) AS "Implicit Index ($)",
+  ROUND(a.direct_tech + a.implicit_sp500_tech, 2) AS "Total Effective ($)",
+  ROUND(CASE WHEN a.total_inv > 0 THEN ((a.direct_tech + a.implicit_sp500_tech) / a.total_inv) * 100.0 ELSE 0.0 END, 1) AS "% of Investable",
+  te.earners AS "Correlated Career",
+  CASE
+    WHEN te.earners != 'None' AND a.total_inv > 0 AND ((a.direct_tech + a.implicit_sp500_tech) / a.total_inv) >= 0.25 THEN '🚨 DOUBLE JEOPARDY'
+    WHEN te.earners != 'None' THEN '🟡 MONITOR CORRELATION'
+    ELSE '🟢 LOW CORRELATION'
+  END AS "Risk Verdict"
+FROM agg a, tech_earners te
+UNION ALL
+SELECT
+  2,
+  'US Non-Tech Equity (~70% of Broad US Index)',
+  ROUND(a.us_non_tech_eq, 2),
+  0.0,
+  ROUND(a.us_non_tech_eq, 2),
+  ROUND(CASE WHEN a.total_inv > 0 THEN (a.us_non_tech_eq / a.total_inv) * 100.0 ELSE 0.0 END, 1),
+  '-',
+  '🟢 CORE GROWTH'
+FROM agg a
+UNION ALL
+SELECT
+  3,
+  'International Equity (Ex-US Geographic Hedge)',
+  ROUND(a.intl_eq, 2),
+  0.0,
+  ROUND(a.intl_eq, 2),
+  ROUND(CASE WHEN a.total_inv > 0 THEN (a.intl_eq / a.total_inv) * 100.0 ELSE 0.0 END, 1),
+  '-',
+  CASE
+    WHEN a.total_inv > 0 AND (a.intl_eq / a.total_inv) < 0.10 THEN '🟡 UNDERWEIGHT (<10%)'
+    ELSE '🟢 DIVERSIFIED'
+  END
+FROM agg a
+UNION ALL
+SELECT
+  4,
+  'Fixed Income / Treasury Ballast',
+  ROUND(a.bonds_usd, 2),
+  0.0,
+  ROUND(a.bonds_usd, 2),
+  ROUND(CASE WHEN a.total_inv > 0 THEN (a.bonds_usd / a.total_inv) * 100.0 ELSE 0.0 END, 1),
+  '-',
+  '🔵 CRASH BALLAST'
+FROM agg a
+ORDER BY ord ASC
+""",
+            overrides=[
+                {"matcher": {"id": "byName", "options": "ord"}, "properties": [{"id": "custom.hidden", "value": True}]},
+                unit_override("Direct ($)", "currencyUSD"),
+                unit_override("Implicit Index ($)", "currencyUSD"),
+                unit_override("Total Effective ($)", "currencyUSD"),
+                unit_override("% of Investable", "percent"),
+                {"matcher": {"id": "byName", "options": "Risk Verdict"}, "properties": [{"id": "custom.align", "value": "center"}]},
+            ],
+        ),
+        # 10. Global Account Directory, Investment Gain & Metadata Audit
         table_panel(
             panel_id=309,
             title="Global Account Directory, Investment Basis & Metadata Audit",
             description="Every open account classified via finance-meta with gross/after-tax balance, cost basis vs unrealized gain (generalizing brokerage growth tracking), APY, and parse status.",
-            grid_pos={"h": 9, "w": 24, "x": 0, "y": 20},
+            grid_pos={"h": 9, "w": 24, "x": 0, "y": 27},
             sql=f"""
 WITH xfer_basis AS (
   SELECT

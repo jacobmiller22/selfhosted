@@ -323,9 +323,9 @@
           },
           "format": "table",
           "queryType": "table",
-          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncore_burn AS (\n  SELECT MAX(1.0, COALESCE(-SUM(t.amount) / 100.0, 0.0) / 3.0) AS monthly_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.include_in_core_burn = 1\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ntiers AS (\n  SELECT\n    v.liquidity_tier,\n    MIN(v.liquidity_rank) AS rank_num,\n    COUNT(*) AS acct_cnt,\n    ROUND(SUM(v.balance_usd), 2) AS gross_usd,\n    ROUND(SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END), 2) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.liquidity_tier\n)\nSELECT\n  t.liquidity_tier AS \"Liquidity Tier\",\n  t.acct_cnt AS \"Accts\",\n  t.gross_usd AS \"Gross ($)\",\n  t.after_tax_usd AS \"After-Tax ($)\",\n  ROUND(SUM(t.after_tax_usd) OVER (ORDER BY t.rank_num ASC), 2) AS \"Cumulative ($)\",\n  ROUND(t.after_tax_usd / cb.monthly_burn, 1) AS \"Months Burn\"\nFROM tiers t\nCROSS JOIN core_burn cb\nORDER BY t.rank_num ASC",
-          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncore_burn AS (\n  SELECT MAX(1.0, COALESCE(-SUM(t.amount) / 100.0, 0.0) / 3.0) AS monthly_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.include_in_core_burn = 1\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ntiers AS (\n  SELECT\n    v.liquidity_tier,\n    MIN(v.liquidity_rank) AS rank_num,\n    COUNT(*) AS acct_cnt,\n    ROUND(SUM(v.balance_usd), 2) AS gross_usd,\n    ROUND(SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END), 2) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.liquidity_tier\n)\nSELECT\n  t.liquidity_tier AS \"Liquidity Tier\",\n  t.acct_cnt AS \"Accts\",\n  t.gross_usd AS \"Gross ($)\",\n  t.after_tax_usd AS \"After-Tax ($)\",\n  ROUND(SUM(t.after_tax_usd) OVER (ORDER BY t.rank_num ASC), 2) AS \"Cumulative ($)\",\n  ROUND(t.after_tax_usd / cb.monthly_burn, 1) AS \"Months Burn\"\nFROM tiers t\nCROSS JOIN core_burn cb\nORDER BY t.rank_num ASC",
-          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncore_burn AS (\n  SELECT MAX(1.0, COALESCE(-SUM(t.amount) / 100.0, 0.0) / 3.0) AS monthly_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.include_in_core_burn = 1\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ntiers AS (\n  SELECT\n    v.liquidity_tier,\n    MIN(v.liquidity_rank) AS rank_num,\n    COUNT(*) AS acct_cnt,\n    ROUND(SUM(v.balance_usd), 2) AS gross_usd,\n    ROUND(SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END), 2) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.liquidity_tier\n)\nSELECT\n  t.liquidity_tier AS \"Liquidity Tier\",\n  t.acct_cnt AS \"Accts\",\n  t.gross_usd AS \"Gross ($)\",\n  t.after_tax_usd AS \"After-Tax ($)\",\n  ROUND(SUM(t.after_tax_usd) OVER (ORDER BY t.rank_num ASC), 2) AS \"Cumulative ($)\",\n  ROUND(t.after_tax_usd / cb.monthly_burn, 1) AS \"Months Burn\"\nFROM tiers t\nCROSS JOIN core_burn cb\nORDER BY t.rank_num ASC",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    MIN(\n      COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)),\n      CAST(strftime('%Y%m%d', 'now') AS INTEGER)\n    ) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncore_burn AS (\n  SELECT MAX(1.0, COALESCE(-SUM(t.amount) / 100.0, 0.0) / 3.0) AS monthly_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.include_in_core_burn = 1\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ntiers AS (\n  SELECT\n    v.liquidity_tier,\n    MIN(v.liquidity_rank) AS rank_num,\n    COUNT(*) AS acct_cnt,\n    ROUND(SUM(v.balance_usd), 2) AS gross_usd,\n    ROUND(SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END), 2) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.liquidity_tier\n)\nSELECT\n  t.liquidity_tier AS \"Tier\",\n  t.acct_cnt AS \"Accts\",\n  t.gross_usd AS \"Gross\",\n  t.after_tax_usd AS \"After-Tax\",\n  ROUND(SUM(t.after_tax_usd) OVER (ORDER BY t.rank_num ASC), 2) AS \"Cumul.\",\n  ROUND(t.after_tax_usd / cb.monthly_burn, 1) AS \"Burn Mo\"\nFROM tiers t\nCROSS JOIN core_burn cb\nORDER BY t.rank_num ASC",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    MIN(\n      COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)),\n      CAST(strftime('%Y%m%d', 'now') AS INTEGER)\n    ) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncore_burn AS (\n  SELECT MAX(1.0, COALESCE(-SUM(t.amount) / 100.0, 0.0) / 3.0) AS monthly_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.include_in_core_burn = 1\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ntiers AS (\n  SELECT\n    v.liquidity_tier,\n    MIN(v.liquidity_rank) AS rank_num,\n    COUNT(*) AS acct_cnt,\n    ROUND(SUM(v.balance_usd), 2) AS gross_usd,\n    ROUND(SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END), 2) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.liquidity_tier\n)\nSELECT\n  t.liquidity_tier AS \"Tier\",\n  t.acct_cnt AS \"Accts\",\n  t.gross_usd AS \"Gross\",\n  t.after_tax_usd AS \"After-Tax\",\n  ROUND(SUM(t.after_tax_usd) OVER (ORDER BY t.rank_num ASC), 2) AS \"Cumul.\",\n  ROUND(t.after_tax_usd / cb.monthly_burn, 1) AS \"Burn Mo\"\nFROM tiers t\nCROSS JOIN core_burn cb\nORDER BY t.rank_num ASC",
+          "queryText": "WITH anchor AS (\n  SELECT\n    MIN(\n      COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)),\n      CAST(strftime('%Y%m%d', 'now') AS INTEGER)\n    ) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncore_burn AS (\n  SELECT MAX(1.0, COALESCE(-SUM(t.amount) / 100.0, 0.0) / 3.0) AS monthly_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.include_in_core_burn = 1\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ntiers AS (\n  SELECT\n    v.liquidity_tier,\n    MIN(v.liquidity_rank) AS rank_num,\n    COUNT(*) AS acct_cnt,\n    ROUND(SUM(v.balance_usd), 2) AS gross_usd,\n    ROUND(SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END), 2) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.liquidity_tier\n)\nSELECT\n  t.liquidity_tier AS \"Tier\",\n  t.acct_cnt AS \"Accts\",\n  t.gross_usd AS \"Gross\",\n  t.after_tax_usd AS \"After-Tax\",\n  ROUND(SUM(t.after_tax_usd) OVER (ORDER BY t.rank_num ASC), 2) AS \"Cumul.\",\n  ROUND(t.after_tax_usd / cb.monthly_burn, 1) AS \"Burn Mo\"\nFROM tiers t\nCROSS JOIN core_burn cb\nORDER BY t.rank_num ASC",
           "refId": "A"
         }
       ],
@@ -339,7 +339,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Gross ($)"
+              "options": "Gross"
             },
             "properties": [
               {
@@ -351,7 +351,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "After-Tax ($)"
+              "options": "After-Tax"
             },
             "properties": [
               {
@@ -363,7 +363,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Cumulative ($)"
+              "options": "Cumul."
             },
             "properties": [
               {
@@ -375,7 +375,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Months Burn"
+              "options": "Burn Mo"
             },
             "properties": [
               {
@@ -413,9 +413,9 @@
           },
           "format": "table",
           "queryType": "table",
-          "rawSql": "WITH buckets AS (\n  SELECT\n    v.tax_treatment,\n    COUNT(*) AS acct_cnt,\n    SUM(v.balance_usd) AS gross_usd,\n    SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND v.side = 'asset'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.tax_treatment\n),\ntot AS (\n  SELECT COALESCE(SUM(gross_usd), 0.0) AS total_gross FROM buckets\n)\nSELECT\n  b.tax_treatment AS \"Tax Treatment\",\n  b.acct_cnt AS \"Accts\",\n  ROUND(b.gross_usd, 2) AS \"Gross ($)\",\n  ROUND(b.gross_usd - b.after_tax_usd, 2) AS \"Est. Tax Haircut ($)\",\n  ROUND(b.after_tax_usd, 2) AS \"After-Tax ($)\",\n  ROUND(CASE WHEN t.total_gross > 0 THEN (b.gross_usd / t.total_gross) * 100.0 ELSE 0.0 END, 1) AS \"Share (%)\"\nFROM buckets b\nCROSS JOIN tot t\nORDER BY b.gross_usd DESC",
-          "rawQueryText": "WITH buckets AS (\n  SELECT\n    v.tax_treatment,\n    COUNT(*) AS acct_cnt,\n    SUM(v.balance_usd) AS gross_usd,\n    SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND v.side = 'asset'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.tax_treatment\n),\ntot AS (\n  SELECT COALESCE(SUM(gross_usd), 0.0) AS total_gross FROM buckets\n)\nSELECT\n  b.tax_treatment AS \"Tax Treatment\",\n  b.acct_cnt AS \"Accts\",\n  ROUND(b.gross_usd, 2) AS \"Gross ($)\",\n  ROUND(b.gross_usd - b.after_tax_usd, 2) AS \"Est. Tax Haircut ($)\",\n  ROUND(b.after_tax_usd, 2) AS \"After-Tax ($)\",\n  ROUND(CASE WHEN t.total_gross > 0 THEN (b.gross_usd / t.total_gross) * 100.0 ELSE 0.0 END, 1) AS \"Share (%)\"\nFROM buckets b\nCROSS JOIN tot t\nORDER BY b.gross_usd DESC",
-          "queryText": "WITH buckets AS (\n  SELECT\n    v.tax_treatment,\n    COUNT(*) AS acct_cnt,\n    SUM(v.balance_usd) AS gross_usd,\n    SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND v.side = 'asset'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.tax_treatment\n),\ntot AS (\n  SELECT COALESCE(SUM(gross_usd), 0.0) AS total_gross FROM buckets\n)\nSELECT\n  b.tax_treatment AS \"Tax Treatment\",\n  b.acct_cnt AS \"Accts\",\n  ROUND(b.gross_usd, 2) AS \"Gross ($)\",\n  ROUND(b.gross_usd - b.after_tax_usd, 2) AS \"Est. Tax Haircut ($)\",\n  ROUND(b.after_tax_usd, 2) AS \"After-Tax ($)\",\n  ROUND(CASE WHEN t.total_gross > 0 THEN (b.gross_usd / t.total_gross) * 100.0 ELSE 0.0 END, 1) AS \"Share (%)\"\nFROM buckets b\nCROSS JOIN tot t\nORDER BY b.gross_usd DESC",
+          "rawSql": "WITH buckets AS (\n  SELECT\n    v.tax_treatment,\n    COUNT(*) AS acct_cnt,\n    SUM(v.balance_usd) AS gross_usd,\n    SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND v.side = 'asset'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.tax_treatment\n),\ntot AS (\n  SELECT COALESCE(SUM(gross_usd), 0.0) AS total_gross FROM buckets\n)\nSELECT\n  b.tax_treatment AS \"Tax Bucket\",\n  b.acct_cnt AS \"Accts\",\n  ROUND(b.gross_usd, 2) AS \"Gross\",\n  ROUND(b.gross_usd - b.after_tax_usd, 2) AS \"Haircut\",\n  ROUND(b.after_tax_usd, 2) AS \"After-Tax\",\n  ROUND(CASE WHEN t.total_gross > 0 THEN (b.gross_usd / t.total_gross) * 100.0 ELSE 0.0 END, 1) AS \"Share %\"\nFROM buckets b\nCROSS JOIN tot t\nORDER BY b.gross_usd DESC",
+          "rawQueryText": "WITH buckets AS (\n  SELECT\n    v.tax_treatment,\n    COUNT(*) AS acct_cnt,\n    SUM(v.balance_usd) AS gross_usd,\n    SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND v.side = 'asset'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.tax_treatment\n),\ntot AS (\n  SELECT COALESCE(SUM(gross_usd), 0.0) AS total_gross FROM buckets\n)\nSELECT\n  b.tax_treatment AS \"Tax Bucket\",\n  b.acct_cnt AS \"Accts\",\n  ROUND(b.gross_usd, 2) AS \"Gross\",\n  ROUND(b.gross_usd - b.after_tax_usd, 2) AS \"Haircut\",\n  ROUND(b.after_tax_usd, 2) AS \"After-Tax\",\n  ROUND(CASE WHEN t.total_gross > 0 THEN (b.gross_usd / t.total_gross) * 100.0 ELSE 0.0 END, 1) AS \"Share %\"\nFROM buckets b\nCROSS JOIN tot t\nORDER BY b.gross_usd DESC",
+          "queryText": "WITH buckets AS (\n  SELECT\n    v.tax_treatment,\n    COUNT(*) AS acct_cnt,\n    SUM(v.balance_usd) AS gross_usd,\n    SUM(CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE v.balance_usd END) AS after_tax_usd\n  FROM v_account_classification v\n  WHERE v.is_closed = 0\n    AND v.side = 'asset'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY v.tax_treatment\n),\ntot AS (\n  SELECT COALESCE(SUM(gross_usd), 0.0) AS total_gross FROM buckets\n)\nSELECT\n  b.tax_treatment AS \"Tax Bucket\",\n  b.acct_cnt AS \"Accts\",\n  ROUND(b.gross_usd, 2) AS \"Gross\",\n  ROUND(b.gross_usd - b.after_tax_usd, 2) AS \"Haircut\",\n  ROUND(b.after_tax_usd, 2) AS \"After-Tax\",\n  ROUND(CASE WHEN t.total_gross > 0 THEN (b.gross_usd / t.total_gross) * 100.0 ELSE 0.0 END, 1) AS \"Share %\"\nFROM buckets b\nCROSS JOIN tot t\nORDER BY b.gross_usd DESC",
           "refId": "A"
         }
       ],
@@ -429,7 +429,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Gross ($)"
+              "options": "Gross"
             },
             "properties": [
               {
@@ -441,7 +441,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Est. Tax Haircut ($)"
+              "options": "Haircut"
             },
             "properties": [
               {
@@ -453,7 +453,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "After-Tax ($)"
+              "options": "After-Tax"
             },
             "properties": [
               {
@@ -465,7 +465,7 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "Share (%)"
+              "options": "Share %"
             },
             "properties": [
               {
@@ -663,6 +663,120 @@
       }
     },
     {
+      "id": 310,
+      "title": "When It Rains, It Pours: Tech Career × Implicit S&P 500 Tech & US/Intl Split",
+      "description": "Surfaces ~30% implicit Tech weight embedded inside broad_us_equity index funds alongside Tech-sector earner income, plus US vs International equity diversification.",
+      "type": "table",
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 20
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH inv_sec AS (\n  SELECT\n    LOWER(s.sector) AS sector,\n    SUM(v.balance_usd * s.weight) AS usd\n  FROM meta_account_sectors s\n  JOIN v_account_classification v ON v.account_id = s.account_id\n  WHERE v.is_closed = 0\n    AND v.side = 'asset'\n    AND v.include_in_fire_portfolio = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY LOWER(s.sector)\n),\nagg AS (\n  SELECT\n    COALESCE(SUM(usd), 0.0) AS total_inv,\n    COALESCE(SUM(CASE WHEN sector IN ('tech', 'employer_stock') THEN usd ELSE 0.0 END), 0.0) AS direct_tech,\n    COALESCE(SUM(CASE WHEN sector = 'broad_us_equity' THEN usd * 0.30 ELSE 0.0 END), 0.0) AS implicit_sp500_tech,\n    COALESCE(SUM(CASE WHEN sector = 'broad_us_equity' THEN usd * 0.70 ELSE 0.0 END), 0.0) AS us_non_tech_eq,\n    COALESCE(SUM(CASE WHEN sector = 'broad_intl_equity' THEN usd ELSE 0.0 END), 0.0) AS intl_eq,\n    COALESCE(SUM(CASE WHEN sector IN ('bonds_treasury', 'bonds_corp') THEN usd ELSE 0.0 END), 0.0) AS bonds_usd\n  FROM inv_sec\n),\ntech_earners AS (\n  SELECT COALESCE(GROUP_CONCAT(label, ', '), 'None') AS earners\n  FROM meta_household_earners\n  WHERE LOWER(industry_sector) = 'tech'\n)\nSELECT\n  1 AS ord,\n  'Effective Tech Exposure (Direct + ~30% Implicit S&P 500)' AS \"Exposure Dimension\",\n  ROUND(a.direct_tech, 2) AS \"Direct ($)\",\n  ROUND(a.implicit_sp500_tech, 2) AS \"Implicit Index ($)\",\n  ROUND(a.direct_tech + a.implicit_sp500_tech, 2) AS \"Total Effective ($)\",\n  ROUND(CASE WHEN a.total_inv > 0 THEN ((a.direct_tech + a.implicit_sp500_tech) / a.total_inv) * 100.0 ELSE 0.0 END, 1) AS \"% of Investable\",\n  te.earners AS \"Correlated Career\",\n  CASE\n    WHEN te.earners != 'None' AND a.total_inv > 0 AND ((a.direct_tech + a.implicit_sp500_tech) / a.total_inv) >= 0.25 THEN '🚨 DOUBLE JEOPARDY'\n    WHEN te.earners != 'None' THEN '🟡 MONITOR CORRELATION'\n    ELSE '🟢 LOW CORRELATION'\n  END AS \"Risk Verdict\"\nFROM agg a, tech_earners te\nUNION ALL\nSELECT\n  2,\n  'US Non-Tech Equity (~70% of Broad US Index)',\n  ROUND(a.us_non_tech_eq, 2),\n  0.0,\n  ROUND(a.us_non_tech_eq, 2),\n  ROUND(CASE WHEN a.total_inv > 0 THEN (a.us_non_tech_eq / a.total_inv) * 100.0 ELSE 0.0 END, 1),\n  '-',\n  '🟢 CORE GROWTH'\nFROM agg a\nUNION ALL\nSELECT\n  3,\n  'International Equity (Ex-US Geographic Hedge)',\n  ROUND(a.intl_eq, 2),\n  0.0,\n  ROUND(a.intl_eq, 2),\n  ROUND(CASE WHEN a.total_inv > 0 THEN (a.intl_eq / a.total_inv) * 100.0 ELSE 0.0 END, 1),\n  '-',\n  CASE\n    WHEN a.total_inv > 0 AND (a.intl_eq / a.total_inv) < 0.10 THEN '🟡 UNDERWEIGHT (<10%)'\n    ELSE '🟢 DIVERSIFIED'\n  END\nFROM agg a\nUNION ALL\nSELECT\n  4,\n  'Fixed Income / Treasury Ballast',\n  ROUND(a.bonds_usd, 2),\n  0.0,\n  ROUND(a.bonds_usd, 2),\n  ROUND(CASE WHEN a.total_inv > 0 THEN (a.bonds_usd / a.total_inv) * 100.0 ELSE 0.0 END, 1),\n  '-',\n  '🔵 CRASH BALLAST'\nFROM agg a\nORDER BY ord ASC",
+          "rawQueryText": "WITH inv_sec AS (\n  SELECT\n    LOWER(s.sector) AS sector,\n    SUM(v.balance_usd * s.weight) AS usd\n  FROM meta_account_sectors s\n  JOIN v_account_classification v ON v.account_id = s.account_id\n  WHERE v.is_closed = 0\n    AND v.side = 'asset'\n    AND v.include_in_fire_portfolio = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY LOWER(s.sector)\n),\nagg AS (\n  SELECT\n    COALESCE(SUM(usd), 0.0) AS total_inv,\n    COALESCE(SUM(CASE WHEN sector IN ('tech', 'employer_stock') THEN usd ELSE 0.0 END), 0.0) AS direct_tech,\n    COALESCE(SUM(CASE WHEN sector = 'broad_us_equity' THEN usd * 0.30 ELSE 0.0 END), 0.0) AS implicit_sp500_tech,\n    COALESCE(SUM(CASE WHEN sector = 'broad_us_equity' THEN usd * 0.70 ELSE 0.0 END), 0.0) AS us_non_tech_eq,\n    COALESCE(SUM(CASE WHEN sector = 'broad_intl_equity' THEN usd ELSE 0.0 END), 0.0) AS intl_eq,\n    COALESCE(SUM(CASE WHEN sector IN ('bonds_treasury', 'bonds_corp') THEN usd ELSE 0.0 END), 0.0) AS bonds_usd\n  FROM inv_sec\n),\ntech_earners AS (\n  SELECT COALESCE(GROUP_CONCAT(label, ', '), 'None') AS earners\n  FROM meta_household_earners\n  WHERE LOWER(industry_sector) = 'tech'\n)\nSELECT\n  1 AS ord,\n  'Effective Tech Exposure (Direct + ~30% Implicit S&P 500)' AS \"Exposure Dimension\",\n  ROUND(a.direct_tech, 2) AS \"Direct ($)\",\n  ROUND(a.implicit_sp500_tech, 2) AS \"Implicit Index ($)\",\n  ROUND(a.direct_tech + a.implicit_sp500_tech, 2) AS \"Total Effective ($)\",\n  ROUND(CASE WHEN a.total_inv > 0 THEN ((a.direct_tech + a.implicit_sp500_tech) / a.total_inv) * 100.0 ELSE 0.0 END, 1) AS \"% of Investable\",\n  te.earners AS \"Correlated Career\",\n  CASE\n    WHEN te.earners != 'None' AND a.total_inv > 0 AND ((a.direct_tech + a.implicit_sp500_tech) / a.total_inv) >= 0.25 THEN '🚨 DOUBLE JEOPARDY'\n    WHEN te.earners != 'None' THEN '🟡 MONITOR CORRELATION'\n    ELSE '🟢 LOW CORRELATION'\n  END AS \"Risk Verdict\"\nFROM agg a, tech_earners te\nUNION ALL\nSELECT\n  2,\n  'US Non-Tech Equity (~70% of Broad US Index)',\n  ROUND(a.us_non_tech_eq, 2),\n  0.0,\n  ROUND(a.us_non_tech_eq, 2),\n  ROUND(CASE WHEN a.total_inv > 0 THEN (a.us_non_tech_eq / a.total_inv) * 100.0 ELSE 0.0 END, 1),\n  '-',\n  '🟢 CORE GROWTH'\nFROM agg a\nUNION ALL\nSELECT\n  3,\n  'International Equity (Ex-US Geographic Hedge)',\n  ROUND(a.intl_eq, 2),\n  0.0,\n  ROUND(a.intl_eq, 2),\n  ROUND(CASE WHEN a.total_inv > 0 THEN (a.intl_eq / a.total_inv) * 100.0 ELSE 0.0 END, 1),\n  '-',\n  CASE\n    WHEN a.total_inv > 0 AND (a.intl_eq / a.total_inv) < 0.10 THEN '🟡 UNDERWEIGHT (<10%)'\n    ELSE '🟢 DIVERSIFIED'\n  END\nFROM agg a\nUNION ALL\nSELECT\n  4,\n  'Fixed Income / Treasury Ballast',\n  ROUND(a.bonds_usd, 2),\n  0.0,\n  ROUND(a.bonds_usd, 2),\n  ROUND(CASE WHEN a.total_inv > 0 THEN (a.bonds_usd / a.total_inv) * 100.0 ELSE 0.0 END, 1),\n  '-',\n  '🔵 CRASH BALLAST'\nFROM agg a\nORDER BY ord ASC",
+          "queryText": "WITH inv_sec AS (\n  SELECT\n    LOWER(s.sector) AS sector,\n    SUM(v.balance_usd * s.weight) AS usd\n  FROM meta_account_sectors s\n  JOIN v_account_classification v ON v.account_id = s.account_id\n  WHERE v.is_closed = 0\n    AND v.side = 'asset'\n    AND v.include_in_fire_portfolio = 1\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n    AND (LOWER('$liquidity_tier') = 'all' OR v.liquidity_tier = '$liquidity_tier')\n    AND (LOWER('$tax_treatment') = 'all' OR v.tax_treatment = '$tax_treatment')\n  GROUP BY LOWER(s.sector)\n),\nagg AS (\n  SELECT\n    COALESCE(SUM(usd), 0.0) AS total_inv,\n    COALESCE(SUM(CASE WHEN sector IN ('tech', 'employer_stock') THEN usd ELSE 0.0 END), 0.0) AS direct_tech,\n    COALESCE(SUM(CASE WHEN sector = 'broad_us_equity' THEN usd * 0.30 ELSE 0.0 END), 0.0) AS implicit_sp500_tech,\n    COALESCE(SUM(CASE WHEN sector = 'broad_us_equity' THEN usd * 0.70 ELSE 0.0 END), 0.0) AS us_non_tech_eq,\n    COALESCE(SUM(CASE WHEN sector = 'broad_intl_equity' THEN usd ELSE 0.0 END), 0.0) AS intl_eq,\n    COALESCE(SUM(CASE WHEN sector IN ('bonds_treasury', 'bonds_corp') THEN usd ELSE 0.0 END), 0.0) AS bonds_usd\n  FROM inv_sec\n),\ntech_earners AS (\n  SELECT COALESCE(GROUP_CONCAT(label, ', '), 'None') AS earners\n  FROM meta_household_earners\n  WHERE LOWER(industry_sector) = 'tech'\n)\nSELECT\n  1 AS ord,\n  'Effective Tech Exposure (Direct + ~30% Implicit S&P 500)' AS \"Exposure Dimension\",\n  ROUND(a.direct_tech, 2) AS \"Direct ($)\",\n  ROUND(a.implicit_sp500_tech, 2) AS \"Implicit Index ($)\",\n  ROUND(a.direct_tech + a.implicit_sp500_tech, 2) AS \"Total Effective ($)\",\n  ROUND(CASE WHEN a.total_inv > 0 THEN ((a.direct_tech + a.implicit_sp500_tech) / a.total_inv) * 100.0 ELSE 0.0 END, 1) AS \"% of Investable\",\n  te.earners AS \"Correlated Career\",\n  CASE\n    WHEN te.earners != 'None' AND a.total_inv > 0 AND ((a.direct_tech + a.implicit_sp500_tech) / a.total_inv) >= 0.25 THEN '🚨 DOUBLE JEOPARDY'\n    WHEN te.earners != 'None' THEN '🟡 MONITOR CORRELATION'\n    ELSE '🟢 LOW CORRELATION'\n  END AS \"Risk Verdict\"\nFROM agg a, tech_earners te\nUNION ALL\nSELECT\n  2,\n  'US Non-Tech Equity (~70% of Broad US Index)',\n  ROUND(a.us_non_tech_eq, 2),\n  0.0,\n  ROUND(a.us_non_tech_eq, 2),\n  ROUND(CASE WHEN a.total_inv > 0 THEN (a.us_non_tech_eq / a.total_inv) * 100.0 ELSE 0.0 END, 1),\n  '-',\n  '🟢 CORE GROWTH'\nFROM agg a\nUNION ALL\nSELECT\n  3,\n  'International Equity (Ex-US Geographic Hedge)',\n  ROUND(a.intl_eq, 2),\n  0.0,\n  ROUND(a.intl_eq, 2),\n  ROUND(CASE WHEN a.total_inv > 0 THEN (a.intl_eq / a.total_inv) * 100.0 ELSE 0.0 END, 1),\n  '-',\n  CASE\n    WHEN a.total_inv > 0 AND (a.intl_eq / a.total_inv) < 0.10 THEN '🟡 UNDERWEIGHT (<10%)'\n    ELSE '🟢 DIVERSIFIED'\n  END\nFROM agg a\nUNION ALL\nSELECT\n  4,\n  'Fixed Income / Treasury Ballast',\n  ROUND(a.bonds_usd, 2),\n  0.0,\n  ROUND(a.bonds_usd, 2),\n  ROUND(CASE WHEN a.total_inv > 0 THEN (a.bonds_usd / a.total_inv) * 100.0 ELSE 0.0 END, 1),\n  '-',\n  '🔵 CRASH BALLAST'\nFROM agg a\nORDER BY ord ASC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ord"
+            },
+            "properties": [
+              {
+                "id": "custom.hidden",
+                "value": true
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Direct ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Implicit Index ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total Effective ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "% of Investable"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Risk Verdict"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "center"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
       "id": 309,
       "title": "Global Account Directory, Investment Basis & Metadata Audit",
       "description": "Every open account classified via finance-meta with gross/after-tax balance, cost basis vs unrealized gain (generalizing brokerage growth tracking), APY, and parse status.",
@@ -671,7 +785,7 @@
         "h": 9,
         "w": 24,
         "x": 0,
-        "y": 20
+        "y": 27
       },
       "datasource": {
         "type": "frser-sqlite-datasource",

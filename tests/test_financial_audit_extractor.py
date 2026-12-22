@@ -93,7 +93,7 @@ def _seed_raw_actual_schema(conn: sqlite3.Connection) -> None:
     )
 
 
-def _seed_enriched_views_and_meta(conn: sqlite3.Connection, exported_epoch: int = 1766400000) -> None:
+def _seed_enriched_views_and_meta(conn: sqlite3.Connection, exported_epoch: int = 1797940800) -> None:
     """Create canonical meta_* tables and all 7 views matching enricher.ts."""
     conn.executescript(
         f"""
@@ -470,7 +470,7 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         self.db_path = Path(self.tmpdir.name) / "analytics.sqlite"
         conn = sqlite3.connect(self.db_path)
         _seed_raw_actual_schema(conn)
-        _seed_enriched_views_and_meta(conn, exported_epoch=1766400000)
+        _seed_enriched_views_and_meta(conn, exported_epoch=1797940800)
         conn.commit()
         conn.close()
 
@@ -478,7 +478,7 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         self.tmpdir.cleanup()
 
     def test_enriched_balance_sheet_splits_and_after_tax_haircut(self) -> None:
-        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1766403600)
+        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1797944400)
         self.assertEqual(res["schema_mode"], "enriched")
         self.assertFalse(res["export_status"]["is_stale"])
         self.assertEqual(res["export_status"]["split_parity_diff_cents"], 0)
@@ -503,7 +503,7 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         self.assertAlmostEqual(bs["deployable_runway_cash_usd"], 47500.0, places=2)
 
     def test_refund_netting_austerity_keep_pct_and_capex_amortization(self) -> None:
-        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1766403600)
+        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1797944400)
         cf = res["cashflow"]
         # 90d income: J=$18k ($6k/mo) + P=$12k ($4k/mo) = $10,000/mo
         self.assertAlmostEqual(cf["monthly_net_income_usd"], 10000.0, places=2)
@@ -526,17 +526,19 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         self.assertGreater(cf["true_savings_rate_pct"], cf["net_savings_rate_pct"])
 
     def test_envelope_rollovers_carry_in_correctly(self) -> None:
-        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1766403600)
+        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1797944400)
         env = res["envelopes"]
         self.assertEqual(env["month"], 202610)
         # c_sink carried in +$500 from 202609 + $200 budgeted = +$700 available
         # c_dining had -$2,000 in 202609 (carryover=0 -> clamped to $0 carry-in) + $500 refund in 202610 = +$500 available
         # Total positive reserves = $700 + $500 = $1,200
-        # c_housing had $2,500 budgeted - $3,000 spent = -$500 deficit
+        # c_housing had $2,500 budgeted - $3,000 spent = -$500 deficit (operational core-burn!)
         self.assertAlmostEqual(env["total_carry_in_usd"], 500.0, places=2)
         self.assertAlmostEqual(env["positive_rollover_reserves_usd"], 1200.0, places=2)
         self.assertEqual(env["deficit_category_count"], 1)
         self.assertAlmostEqual(env["deficit_total_usd"], 500.0, places=2)
+        self.assertEqual(env["operational_deficit_category_count"], 1)
+        self.assertAlmostEqual(env["operational_deficit_total_usd"], 500.0, places=2)
 
     def test_envelope_negative_carryover_flag_persists_deficit(self) -> None:
         conn = sqlite3.connect(self.db_path)
@@ -545,7 +547,7 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         conn.commit()
         conn.close()
 
-        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1766403600)
+        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1797944400)
         env = res["envelopes"]
         # Carry-in: +$500 (c_sink) - $2,000 (c_dining) = -$1,500
         self.assertAlmostEqual(env["total_carry_in_usd"], -1500.0, places=2)
@@ -556,7 +558,7 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         self.assertAlmostEqual(env["deficit_total_usd"], 2000.0, places=2)
 
     def test_debt_hurdle_math_and_avalanche_ordering(self) -> None:
-        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1766403600)
+        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1797944400)
         debt = res["debt_inventory"]
         self.assertAlmostEqual(debt["hurdle_apr_pct"], 7.0, places=2)
         self.assertAlmostEqual(debt["total_debt_excl_float_usd"], 310000.0, places=2)
@@ -574,7 +576,7 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         self.assertEqual(by_type["credit_card"]["monthly_interest_burn_usd"], 0.0)
 
     def test_dual_earner_runway_stress_and_foo_waterfall(self) -> None:
-        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1766403600)
+        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1797944400)
         st = res["runway_and_stress_tests"]
         jl = st["job_loss_matrix"]
         # Both stop: deployable cash = $47,500; austerity+COBRA = $4,466.67 -> ~10.6 months
@@ -602,7 +604,7 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         self.assertEqual(rungs[7]["suggested_monthly_allocation_usd"], 0.0)
 
     def test_zero_pii_output_by_default(self) -> None:
-        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1766403600)
+        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1797944400)
         blob = json.dumps(res)
         self.assertTrue(res["pii_redacted"])
         forbidden_pii = [
@@ -649,7 +651,7 @@ class TestFinancialAuditExtractor(unittest.TestCase):
                 "--out",
                 str(out_json),
                 "--now-epoch",
-                "1760000000",
+                "1797944400",
             ],
             capture_output=True,
             text=True,
@@ -673,10 +675,48 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         conn.close()
 
         # 48 hours after exported_epoch -> stale!
-        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1766400000 + 48 * 3600)
+        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1797940800 + 48 * 3600)
         self.assertTrue(res["export_status"]["is_stale"])
         self.assertEqual(res["export_status"]["split_parity_diff_cents"], 5000)
         self.assertTrue(any(g["code"] == "UNBALANCED_SPLIT_TRANSACTIONS" for g in res["data_gaps"]))
+
+    def test_joint_income_account_owner_attribution_tombstoned_income_and_anchor_clamping(self) -> None:
+        conn = sqlite3.connect(self.db_path)
+        # 1) Add an earner-owned checking account for [P] and a joint "Income" category
+        conn.execute("INSERT INTO accounts VALUES ('a_chk_p', 'Checking [P]', 0, 0, 0)")
+        conn.execute(
+            "INSERT INTO meta_accounts VALUES ('a_chk_p', 'Checking [P]', 0, 0, 1, 'p', 'asset', 'checking', 'cash', 'T0_instant', 0, 'exempt', 1, 0, NULL, NULL, 0.0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '[]', 'ok')"
+        )
+        conn.execute("INSERT INTO categories VALUES ('c_inc_joint', 'Income', 'g_inc', 1, 0, 0)")
+        conn.execute(
+            "INSERT INTO meta_categories VALUES ('c_inc_joint', 'Income', 'g_inc', 'Income', 1, 0, 'income_primary', 'joint', 100.0, NULL, 0, 'category')"
+        )
+        # Deposit $3,000 ($1,000/mo over 90d) into [P]'s checking using joint "Income" category -> must attribute to 'p'!
+        conn.execute(
+            "INSERT INTO transactions (id, isParent, isChild, date, amount, acct, category, tombstone) VALUES ('t_joint_to_p', 0, 0, 20261012, 300000, 'a_chk_p', 'c_inc_joint', 0)"
+        )
+        # 2) Tombstone a historical income category NOT in meta_categories, referenced by an active tx ($3,000 -> +$1,000/mo to 'j')
+        conn.execute("INSERT INTO categories VALUES ('c_inc_old_j', 'Legacy Income [J]', 'g_inc', 1, 0, 1)")
+        conn.execute(
+            "INSERT INTO transactions (id, isParent, isChild, date, amount, acct, category, tombstone) VALUES ('t_tomb_j', 0, 0, 20261013, 300000, 'a_chk', 'c_inc_old_j', 0)"
+        )
+        # 3) Insert a future-dated tx on 2026-12-25 while now_epoch is 2026-12-22 -> anchor must clamp to 2026-12-22!
+        conn.execute(
+            "INSERT INTO transactions (id, isParent, isChild, date, amount, acct, category, tombstone) VALUES ('t_future', 0, 0, 20261225, -1000, 'a_chk', 'c_dining', 0)"
+        )
+        conn.commit()
+        conn.close()
+
+        # now_epoch = 2026-12-22T13:00:00Z -> today = 20261222; 90d window = 20260924..20261222
+        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1797944400)
+        self.assertEqual(res["anchor_date_iso"], "2026-12-22")
+        self.assertEqual(res["cashflow"]["anchor_date"], 20261222)
+        # In window 20260924..20261222:
+        # j: t_inc_j3 ($6,000) + t_tomb_j ($3,000) = $9,000 / 3 = $3,000/mo
+        # p: t_inc_p3 ($4,000) + t_joint_to_p ($3,000) = $7,000 / 3 = $2,333.33/mo
+        self.assertAlmostEqual(res["cashflow"]["monthly_income_by_owner_usd"]["j"], 3000.0, places=2)
+        self.assertAlmostEqual(res["cashflow"]["monthly_income_by_owner_usd"]["p"], 2333.33, places=2)
+        self.assertAlmostEqual(res["cashflow"]["monthly_income_by_owner_usd"]["joint"], 0.0, places=2)
 
     def test_skill_and_reference_artifacts_present_and_complete(self) -> None:
         skill_md = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")

@@ -127,23 +127,23 @@ cc AS (
   WHERE v.is_closed = 0 AND v.liquidity_tier = 'L0_revolving_float' AND {own_v}
 )
 SELECT
-  ROUND(t0.cash_usd, 2) AS "T0 Instant Cash ($)",
-  cc.card_cnt AS "Float Cards",
-  ROUND(cc.float_usd, 2) AS "Unbilled CC Float ($)",
-  ROUND(t0.cash_usd - cc.float_usd, 2) AS "Net T0 Surplus ($)",
-  ROUND(CASE WHEN cc.float_usd > 0 THEN (t0.cash_usd / cc.float_usd) * 100.0 ELSE 100.0 END, 1) AS "Coverage (%)",
+  ROUND(t0.cash_usd, 2) AS "T0 Cash",
+  cc.card_cnt AS "Cards",
+  ROUND(cc.float_usd, 2) AS "CC Float",
+  ROUND(t0.cash_usd - cc.float_usd, 2) AS "Net T0",
+  ROUND(CASE WHEN cc.float_usd > 0 THEN (t0.cash_usd / cc.float_usd) * 100.0 ELSE 100.0 END, 1) AS "Cover %",
   CASE
-    WHEN t0.cash_usd >= cc.float_usd THEN '🟢 100% COVERED'
-    ELSE '🔴 FLOAT CRUNCH'
-  END AS "Float Health"
+    WHEN t0.cash_usd >= cc.float_usd THEN '🟢 COVERED'
+    ELSE '🔴 CRUNCH'
+  END AS "Status"
 FROM t0, cc
 """,
             overrides=[
-                unit_override("T0 Instant Cash ($)", "currencyUSD"),
-                unit_override("Unbilled CC Float ($)", "currencyUSD"),
-                unit_override("Net T0 Surplus ($)", "currencyUSD"),
-                unit_override("Coverage (%)", "percent"),
-                {"matcher": {"id": "byName", "options": "Float Health"}, "properties": [{"id": "custom.align", "value": "center"}]},
+                unit_override("T0 Cash", "currencyUSD"),
+                unit_override("CC Float", "currencyUSD"),
+                unit_override("Net T0", "currencyUSD"),
+                unit_override("Cover %", "percent"),
+                {"matcher": {"id": "byName", "options": "Status"}, "properties": [{"id": "custom.align", "value": "center"}]},
             ],
         ),
         # 6. Collateralized Debt & Linked-Asset LTV Monitor
@@ -184,36 +184,34 @@ ORDER BY d.principal_usd DESC
             sql=f"""
 SELECT
   d.account_name AS "Liability",
-  UPPER(d.owner) AS "Owner",
+  UPPER(d.owner) AS "Own",
   d.account_type AS "Type",
-  d.rate_type AS "Rate Type",
-  d.principal_usd AS "Principal ($)",
-  d.apr_pct AS "APR (%)",
-  d.effective_apr_pct AS "After-Tax APR (%)",
-  ROUND(d.effective_apr_pct - {hurdle}, 2) AS "Spread vs Hurdle (%)",
-  d.min_payment_usd AS "Min Pmt ($/mo)",
-  d.monthly_interest_burn_usd AS "Interest ($/mo)",
-  d.annual_interest_burn_usd AS "Interest ($/yr)",
-  d.months_to_maturity AS "Months Left",
+  d.rate_type AS "Rate",
+  d.principal_usd AS "Principal",
+  d.apr_pct AS "APR",
+  d.effective_apr_pct AS "Eff APR",
+  ROUND(d.effective_apr_pct - {hurdle}, 2) AS "vs Hurdle",
+  d.min_payment_usd AS "Min/mo",
+  d.monthly_interest_burn_usd AS "Int/mo",
+  d.months_to_maturity AS "Mo Left",
   CASE
-    WHEN d.pay_in_full_monthly = 1 THEN '✅ FLOAT TRANSACTOR'
-    WHEN d.effective_apr_pct >= {hurdle} THEN '🔴 PAY OFF ASAP'
-    WHEN d.effective_apr_pct >= 4.0 THEN '🟡 EVALUATE (4%-HURDLE)'
-    ELSE '🟢 MIN PAY & INVEST'
-  END AS "Strategy Verdict"
+    WHEN d.pay_in_full_monthly = 1 THEN '✅ FLOAT'
+    WHEN d.effective_apr_pct >= {hurdle} THEN '🔴 PAY OFF'
+    WHEN d.effective_apr_pct >= 4.0 THEN '🟡 EVALUATE'
+    ELSE '🟢 INVEST'
+  END AS "Verdict"
 FROM v_debt_inventory d
 WHERE {own_d}
 ORDER BY d.pay_in_full_monthly ASC, d.effective_apr_pct DESC, d.principal_usd DESC
 """,
             overrides=[
-                unit_override("Principal ($)", "currencyUSD"),
-                unit_override("APR (%)", "percent"),
-                unit_override("After-Tax APR (%)", "percent"),
-                unit_override("Spread vs Hurdle (%)", "percent"),
-                unit_override("Min Pmt ($/mo)", "currencyUSD"),
-                unit_override("Interest ($/mo)", "currencyUSD"),
-                unit_override("Interest ($/yr)", "currencyUSD"),
-                {"matcher": {"id": "byName", "options": "Strategy Verdict"}, "properties": [{"id": "custom.align", "value": "center"}]},
+                unit_override("Principal", "currencyUSD"),
+                unit_override("APR", "percent"),
+                unit_override("Eff APR", "percent"),
+                unit_override("vs Hurdle", "percent"),
+                unit_override("Min/mo", "currencyUSD"),
+                unit_override("Int/mo", "currencyUSD"),
+                {"matcher": {"id": "byName", "options": "Verdict"}, "properties": [{"id": "custom.align", "value": "center"}]},
             ],
         ),
         # 8. Extra Monthly Payment Payoff Accelerator (Recursive CTE Simulation)
@@ -269,29 +267,29 @@ accel_end AS (
 )
 SELECT
   t.account_name AS "Liability",
-  ROUND(t.bal0, 2) AS "Principal ($)",
-  t.effective_apr_pct AS "After-Tax APR (%)",
-  ROUND(t.base_pmt, 2) AS "Base Pmt ($/mo)",
-  ROUND(t.base_pmt + {extra_pmt}, 2) AS "Accel Pmt ($/mo)",
-  b.base_months AS "Base Months",
-  a.accel_months AS "Accel Months",
-  b.base_months - a.accel_months AS "Months Shaved",
-  ROUND(b.base_int, 2) AS "Base Interest ($)",
-  ROUND(a.accel_int, 2) AS "Accel Interest ($)",
-  ROUND(MAX(0.0, b.base_int - a.accel_int), 2) AS "Guaranteed Interest Saved ($)"
+  ROUND(t.bal0, 2) AS "Principal",
+  t.effective_apr_pct AS "Eff APR",
+  ROUND(t.base_pmt, 2) AS "Base/mo",
+  ROUND(t.base_pmt + {extra_pmt}, 2) AS "Accel/mo",
+  b.base_months AS "Base Mo",
+  a.accel_months AS "Accel Mo",
+  b.base_months - a.accel_months AS "Saved Mo",
+  ROUND(b.base_int, 2) AS "Base Int",
+  ROUND(a.accel_int, 2) AS "Accel Int",
+  ROUND(MAX(0.0, b.base_int - a.accel_int), 2) AS "Int Saved"
 FROM target_debts t
 JOIN base_end b ON b.account_id = t.account_id
 JOIN accel_end a ON a.account_id = t.account_id
 ORDER BY t.effective_apr_pct DESC, t.bal0 DESC
 """,
             overrides=[
-                unit_override("Principal ($)", "currencyUSD"),
-                unit_override("After-Tax APR (%)", "percent"),
-                unit_override("Base Pmt ($/mo)", "currencyUSD"),
-                unit_override("Accel Pmt ($/mo)", "currencyUSD"),
-                unit_override("Base Interest ($)", "currencyUSD"),
-                unit_override("Accel Interest ($)", "currencyUSD"),
-                unit_override("Guaranteed Interest Saved ($)", "currencyUSD"),
+                unit_override("Principal", "currencyUSD"),
+                unit_override("Eff APR", "percent"),
+                unit_override("Base/mo", "currencyUSD"),
+                unit_override("Accel/mo", "currencyUSD"),
+                unit_override("Base Int", "currencyUSD"),
+                unit_override("Accel Int", "currencyUSD"),
+                unit_override("Int Saved", "currencyUSD"),
             ],
         ),
     ]

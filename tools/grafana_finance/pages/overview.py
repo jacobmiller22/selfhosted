@@ -6,6 +6,7 @@ from typing import Any
 
 from ..common import (
     ANCHOR_CTE,
+    EFFECTIVE_INCOME_OWNER_EXPR,
     NON_TRANSFER_GUARD,
     SPLIT_TX_GUARD,
     gauge_panel,
@@ -23,6 +24,7 @@ from ..common import (
 def build_overview_dashboard() -> dict[str, Any]:
     own_v = owner_filter("v.owner")
     own_mc = owner_filter("mc.owner")
+    own_inc = owner_filter(EFFECTIVE_INCOME_OWNER_EXPR)
     own_e = owner_filter("e.owner_key")
     haircut = "CAST('$tax_haircut_pct' AS REAL)"
 
@@ -31,8 +33,8 @@ def build_overview_dashboard() -> dict[str, Any]:
         table_panel(
             panel_id=101,
             title="Data Freshness & Metadata Health",
-            description="Verifies analytics.sqlite freshness, open-account finance-meta coverage, split parity, and household profile configuration.",
-            grid_pos={"h": 3, "w": 24, "x": 0, "y": 0},
+            description="Verifies analytics.sqlite freshness, open-account finance-meta coverage, split parity, and household profile configuration (anchor date clamped <= today).",
+            grid_pos={"h": 4, "w": 24, "x": 0, "y": 0},
             sql="""
 SELECT
   es.exported_at_utc AS "Exported (UTC)",
@@ -63,7 +65,7 @@ WHERE es.id = 1
             panel_id=106,
             title="Total Net Worth (Full Balance Sheet)",
             description="Gross balance-sheet net worth across all open asset and liability accounts (split-safe ledger sum).",
-            grid_pos={"h": 4, "w": 6, "x": 0, "y": 3},
+            grid_pos={"h": 4, "w": 6, "x": 0, "y": 4},
             sql=f"""
 SELECT
   ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS "Total Net Worth"
@@ -82,7 +84,7 @@ WHERE v.is_closed = 0
             panel_id=107,
             title="After-Tax Financial Net Worth (Excl. Vehicles)",
             description="Spendable financial net worth excluding depreciating vehicles and applying the selected Pre-Tax Haircut % to pre-tax deferred retirement accounts.",
-            grid_pos={"h": 4, "w": 6, "x": 6, "y": 3},
+            grid_pos={"h": 4, "w": 6, "x": 6, "y": 4},
             sql=f"""
 SELECT
   ROUND(
@@ -111,7 +113,7 @@ WHERE v.is_closed = 0
             panel_id=102,
             title="Deployable Liquid Cash (Runway Reserves)",
             description="Instantly deployable T0/T1 cash reserves net of credit card float (open accounts where include_in_runway = 1).",
-            grid_pos={"h": 4, "w": 6, "x": 12, "y": 3},
+            grid_pos={"h": 4, "w": 6, "x": 12, "y": 4},
             sql=f"""
 SELECT
   ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS "Deployable Liquid Cash"
@@ -131,7 +133,7 @@ WHERE v.is_closed = 0
             panel_id=103,
             title="Baseline Liquidity Runway (Core Burn)",
             description="Months of core living burn (exact 90-day net-of-refunds average) covered by deployable liquid cash if all income stops.",
-            grid_pos={"h": 4, "w": 6, "x": 18, "y": 3},
+            grid_pos={"h": 4, "w": 6, "x": 18, "y": 4},
             unit="suffix: mo",
             min_val=0,
             max_val=18,
@@ -167,8 +169,8 @@ FROM liquid, core_burn
         stat_panel(
             panel_id=104,
             title="True Savings Rate (T-90D, Incl. Pre-Tax)",
-            description="Rolling 90-day retention rate including pre-tax 401(k), employer match, and HSA deferrals from meta_household_earners.",
-            grid_pos={"h": 4, "w": 6, "x": 0, "y": 7},
+            description="Rolling 90-day retention rate including pre-tax 401(k), employer match, and HSA deferrals; joint Income paychecks attribute by receiving account owner.",
+            grid_pos={"h": 4, "w": 6, "x": 0, "y": 8},
             unit="percent",
             thresholds=[
                 {"color": "red", "value": None},
@@ -179,10 +181,11 @@ FROM liquid, core_burn
 WITH {ANCHOR_CTE},
 flow AS (
   SELECT
-    COALESCE(SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,
-    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_burn
+    COALESCE(SUM(CASE WHEN mc.is_income = 1 AND {own_inc} THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,
+    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND {own_mc} THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_burn
   FROM transactions t
   JOIN accounts a ON t.acct = a.id
+  LEFT JOIN meta_accounts ma ON ma.account_id = t.acct
   JOIN meta_categories mc ON t.category = mc.category_id
   LEFT JOIN payees p ON t.description = p.id
   CROSS JOIN anchor_dt ad
@@ -190,7 +193,6 @@ flow AS (
     AND COALESCE(a.tombstone, 0) = 0
     AND COALESCE(a.offbudget, 0) = 0
     AND {NON_TRANSFER_GUARD}
-    AND {own_mc}
     AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)
     AND t.date <= ad.max_d
 ),
@@ -220,7 +222,7 @@ FROM flow, pretax
             panel_id=105,
             title="Monthly Free Cash Flow (After CapEx)",
             description="Investable monthly cash surplus after core living burn (T-90D) and amortized CapEx accruals (TTM / amortize_months).",
-            grid_pos={"h": 4, "w": 6, "x": 6, "y": 7},
+            grid_pos={"h": 4, "w": 6, "x": 6, "y": 8},
             unit="currencyUSD",
             thresholds=[
                 {"color": "red", "value": None},
@@ -231,10 +233,11 @@ FROM flow, pretax
 WITH {ANCHOR_CTE},
 flow AS (
   SELECT
-    COALESCE(SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,
-    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_burn
+    COALESCE(SUM(CASE WHEN mc.is_income = 1 AND {own_inc} THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,
+    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND {own_mc} THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_burn
   FROM transactions t
   JOIN accounts a ON t.acct = a.id
+  LEFT JOIN meta_accounts ma ON ma.account_id = t.acct
   JOIN meta_categories mc ON t.category = mc.category_id
   LEFT JOIN payees p ON t.description = p.id
   CROSS JOIN anchor_dt ad
@@ -242,7 +245,6 @@ flow AS (
     AND COALESCE(a.tombstone, 0) = 0
     AND COALESCE(a.offbudget, 0) = 0
     AND {NON_TRANSFER_GUARD}
-    AND {own_mc}
     AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)
     AND t.date <= ad.max_d
 ),
@@ -273,7 +275,7 @@ FROM flow, capex
             panel_id=108,
             title="Assets by Liquidity Tier (After-Tax)",
             description="Distribution of open assets across T0 (Instant Cash) through T5 (Illiquid Physical) after applying Pre-Tax Haircut %.",
-            grid_pos={"h": 7, "w": 6, "x": 12, "y": 7},
+            grid_pos={"h": 8, "w": 6, "x": 12, "y": 8},
             sql=f"""
 SELECT
   v.liquidity_tier AS "Liquidity Tier",
@@ -301,7 +303,7 @@ ORDER BY v.liquidity_rank ASC
             panel_id=110,
             title="Tax Location Breakdown (After-Tax)",
             description="Open asset allocation across Roth Tax-Free, Pre-Tax Deferred (after haircut), Taxable Capital Gains, HSA, and Exempt assets.",
-            grid_pos={"h": 7, "w": 6, "x": 18, "y": 7},
+            grid_pos={"h": 8, "w": 6, "x": 18, "y": 8},
             sql=f"""
 SELECT
   v.tax_treatment AS "Tax Bucket",
@@ -328,8 +330,8 @@ ORDER BY 2 DESC
         table_panel(
             panel_id=109,
             title="Executive Financial Health Scorecard (100% Live SQL)",
-            description="Live benchmark health checks across freshness, runway, savings rate, high-APR debt, envelope deficits, and classification coverage.",
-            grid_pos={"h": 7, "w": 12, "x": 0, "y": 11},
+            description="Live benchmark health checks across freshness, runway, savings rate, high-APR debt, operational core-burn envelope deficits, and classification coverage.",
+            grid_pos={"h": 7, "w": 12, "x": 0, "y": 12},
             sql=f"""
 WITH {ANCHOR_CTE},
 liquid AS (
@@ -366,8 +368,11 @@ env AS (
     COUNT(CASE WHEN eb.available_usd < -0.01 THEN 1 END) AS deficit_cnt,
     ROUND(ABS(COALESCE(SUM(CASE WHEN eb.available_usd < -0.01 THEN eb.available_usd ELSE 0.0 END), 0.0)), 2) AS deficit_usd
   FROM v_envelope_balances eb
+  JOIN meta_categories mc ON mc.category_id = eb.category_id
   CROSS JOIN anchor_dt ad
   WHERE eb.month = ad.max_month
+    AND mc.include_in_core_burn = 1
+    AND mc.is_hidden = 0
 )
 SELECT
   '1. Liquidity Runway' AS "Dimension",
@@ -420,8 +425,8 @@ FROM meta_export_status es WHERE es.id = 1
         table_panel(
             panel_id=111,
             title="Next-Dollar Capital Allocation Preview (Financial Order of Operations)",
-            description="Live status across the 7 FOO rungs: T0 Buffer, Employer Match, High-APR Debt, Calibrated EF, Tax-Advantaged Caps, Moderate Debt, and Taxable FIRE Bridge.",
-            grid_pos={"h": 7, "w": 24, "x": 0, "y": 18},
+            description="Live status across all 7 FOO rungs: T0 Buffer, Employer Match, High-APR Debt, Calibrated EF, Tax-Advantaged Caps, Moderate Debt, and Taxable FIRE Bridge.",
+            grid_pos={"h": 9, "w": 24, "x": 0, "y": 19},
             sql=f"""
 WITH {ANCHOR_CTE},
 cash AS (
