@@ -193,6 +193,127 @@ describe("enrichAnalyticsSnapshot SQLite ETL", () => {
     assert.equal(debtRow.principal_usd, 300000);
     assert.equal(debtRow.monthly_interest_burn_usd, 1500);
 
+    // Verify meta_envelope_balances is materialized with idx_env_month_cat index
+    const envTable = verifyDb
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta_envelope_balances'")
+      .get() as { name: string } | undefined;
+    assert.equal(envTable?.name, "meta_envelope_balances");
+    const envIdx = verifyDb
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_env_month_cat'")
+      .get() as { name: string } | undefined;
+    assert.equal(envIdx?.name, "idx_env_month_cat");
+
+    verifyDb.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("preserves tombstoned income categories referenced by active txs, attributes joint income by account owner, and clamps future anchor date", () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "exporter-migrated-test-"));
+    const dbPath = path.join(tmpDir, "db.sqlite");
+    const db = new Database(dbPath);
+    const futureYear = new Date().getUTCFullYear() + 1;
+    const futureDate = futureYear * 10000 + 115;
+
+    db.exec(`
+      CREATE TABLE accounts (id TEXT PRIMARY KEY, name TEXT, offbudget INTEGER DEFAULT 0, closed INTEGER DEFAULT 0, tombstone INTEGER DEFAULT 0);
+      CREATE TABLE category_groups (id TEXT PRIMARY KEY, name TEXT, is_income INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, tombstone INTEGER DEFAULT 0);
+      CREATE TABLE categories (id TEXT PRIMARY KEY, name TEXT, cat_group TEXT, is_income INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, tombstone INTEGER DEFAULT 0);
+      CREATE TABLE payees (id TEXT PRIMARY KEY, name TEXT, transfer_acct TEXT, tombstone INTEGER DEFAULT 0);
+      CREATE TABLE notes (id TEXT PRIMARY KEY, note TEXT);
+      CREATE TABLE zero_budgets (id TEXT PRIMARY KEY, month INTEGER, category TEXT, amount INTEGER DEFAULT 0, carryover INTEGER DEFAULT 0);
+      CREATE TABLE transactions (id TEXT PRIMARY KEY, isParent INTEGER DEFAULT 0, isChild INTEGER DEFAULT 0, date INTEGER, amount INTEGER, acct TEXT, category TEXT, description TEXT, imported_description TEXT, transferred_id TEXT, tombstone INTEGER DEFAULT 0);
+
+      INSERT INTO accounts VALUES ('a-chk-j', 'Checking [J]', 0, 0, 0);
+      INSERT INTO accounts VALUES ('a-chk-p', 'Checking [P]', 0, 0, 0);
+      INSERT INTO accounts VALUES ('a-hp', 'Household Profile', 1, 0, 0);
+
+      INSERT INTO category_groups VALUES ('g-inc', 'Income', 1, 0, 0);
+      INSERT INTO category_groups VALUES ('g-exp', 'Expected', 0, 0, 0);
+      INSERT INTO categories VALUES ('c-inc-joint', 'Income', 'g-inc', 1, 0, 0);
+      INSERT INTO categories VALUES ('c-inc-old-p', 'Salary [P]', 'g-inc', 1, 0, 1);
+      INSERT INTO categories VALUES ('c-inc-unused-tomb', 'Deleted Unused', 'g-inc', 1, 0, 1);
+      INSERT INTO categories VALUES ('c-groc', 'Groceries', 'g-exp', 0, 0, 0);
+
+      -- Active tx referencing tombstoned category c-inc-old-p
+      INSERT INTO transactions VALUES ('t-p-old', 0, 0, 20261115, 400000, 'a-chk-p', 'c-inc-old-p', NULL, 'Employer P', NULL, 0);
+      -- Active tx referencing joint Income category into [J] account
+      INSERT INTO transactions VALUES ('t-j-new', 0, 0, 20261201, 500000, 'a-chk-j', 'c-inc-joint', NULL, 'Employer J', NULL, 0);
+      -- Future-dated scheduled tx that must NOT push source_max_tx_date past today
+      INSERT INTO transactions VALUES ('t-future', 0, 0, ${futureDate}, -5000, 'a-chk-j', 'c-groc', NULL, 'Future', NULL, 0);
+    `);
+
+    db.prepare("INSERT INTO notes VALUES (?, ?)").run("account-a-hp", upsertFinanceMetaNote("", defaultHouseholdProfile()));
+    db.prepare("INSERT INTO notes VALUES (?, ?)").run(
+      "account-a-chk-j",
+      upsertFinanceMetaNote("", {
+        schema: 1,
+        kind: "account",
+        owner: "j",
+        side: "asset",
+        account_type: "checking",
+        asset_class: "cash",
+        liquidity_tier: "T0_instant",
+        tax_treatment: "exempt",
+        include_in_runway: true,
+        include_in_fire_portfolio: false,
+      })
+    );
+    db.prepare("INSERT INTO notes VALUES (?, ?)").run(
+      "account-a-chk-p",
+      upsertFinanceMetaNote("", {
+        schema: 1,
+        kind: "account",
+        owner: "p",
+        side: "asset",
+        account_type: "checking",
+        asset_class: "cash",
+        liquidity_tier: "T0_instant",
+        tax_treatment: "exempt",
+        include_in_runway: true,
+        include_in_fire_portfolio: false,
+      })
+    );
+    db.prepare("INSERT INTO notes VALUES (?, ?)").run(
+      "g-inc",
+      upsertFinanceMetaNote("", {
+        schema: 1,
+        kind: "category_group",
+        spend_tier: "income_primary",
+        owner: "joint",
+        austerity_keep_pct: 100,
+        include_in_core_burn: false,
+      })
+    );
+    db.close();
+
+    const summary = enrichAnalyticsSnapshot(dbPath, { syncId: "test-migrated" });
+    const now = new Date();
+    const todayYyyymmdd =
+      now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate();
+    assert.ok(summary.source_max_tx_date !== null && summary.source_max_tx_date <= todayYyyymmdd);
+
+    const verifyDb = new Database(dbPath, { readonly: true });
+    // Tombstoned category with active tx IS preserved with inferred [P] owner
+    const oldP = verifyDb
+      .prepare("SELECT is_income, is_hidden, owner FROM meta_categories WHERE category_id = 'c-inc-old-p'")
+      .get() as { is_income: number; is_hidden: number; owner: string } | undefined;
+    assert.deepEqual(oldP, { is_income: 1, is_hidden: 1, owner: "p" });
+
+    // Unused tombstoned category is NOT included
+    const unused = verifyDb
+      .prepare("SELECT category_id FROM meta_categories WHERE category_id = 'c-inc-unused-tomb'")
+      .get();
+    assert.equal(unused, undefined);
+
+    // Joint Income tx deposited into [J] account attributes to 'j' via v_income_transactions
+    const incRows = verifyDb
+      .prepare("SELECT tx_id, effective_owner, amount_usd FROM v_income_transactions ORDER BY tx_id")
+      .all() as Array<{ tx_id: string; effective_owner: string; amount_usd: number }>;
+    assert.deepEqual(incRows, [
+      { tx_id: "t-j-new", effective_owner: "j", amount_usd: 5000 },
+      { tx_id: "t-p-old", effective_owner: "p", amount_usd: 4000 },
+    ]);
+
     verifyDb.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
