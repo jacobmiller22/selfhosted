@@ -695,6 +695,8 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         self.assertIn("high_apr_debt_hurdle_pct = 7.0%", rubric_md)
         self.assertIn("CPA / Fee-Only CFP Verification Gate", rubric_md)
         self.assertIn("READ-ONLY", prompt_md)
+        for doc_name, doc_text in [("SKILL.md", skill_md), ("audit-rubric.md", rubric_md), ("subagent-prompt.md", prompt_md)]:
+            self.assertNotIn("/Users/", doc_text, f"{doc_name} must not hardcode a local user home path")
 
 
 if __name__ == "__main__":
