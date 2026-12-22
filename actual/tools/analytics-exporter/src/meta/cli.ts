@@ -348,6 +348,16 @@ async function connectActual(target: "staging" | "prod"): Promise<void> {
   await (api as any).downloadBudget(syncId, dlOpts);
 }
 
+async function fetchNoteText(id: string): Promise<string | null> {
+  const raw = await (api as any).getNote(id);
+  if (raw == null) return null;
+  if (typeof raw === "string") return raw;
+  if (typeof raw === "object" && "note" in raw) {
+    return typeof (raw as any).note === "string" ? (raw as any).note : null;
+  }
+  return null;
+}
+
 const program = new Command();
 program.name("meta").description("Structured finance-meta note bootstrap & validation CLI");
 
@@ -361,19 +371,11 @@ program
     try {
       const accounts = (await api.getAccounts()) || [];
       const groups = (await (api as any).getCategoryGroups()) || [];
-      const txs = (await (api as any).getTransactions()) || [];
-
-      const balCents = new Map<string, number>();
-      for (const t of txs) {
-        if (!t.is_parent) {
-          balCents.set(t.account, (balCents.get(t.account) || 0) + (t.amount || 0));
-        }
-      }
 
       let hpAccount = accounts.find((a: any) => a.name.toLowerCase().includes("household profile"));
       let hpMeta: HouseholdProfileMeta = defaultHouseholdProfile();
       for (const a of accounts) {
-        const note = await (api as any).getNote(`account-${a.id}`);
+        const note = await fetchNoteText(`account-${a.id}`);
         const parsed = extractFinanceMeta(note);
         if (parsed.found && parsed.data && (parsed.data as any).kind === "household_profile") {
           hpAccount = a;
@@ -389,9 +391,10 @@ program
         if (hpAccount && a.id === hpAccount.id) continue;
 
         const noteId = `account-${a.id}`;
-        const existingNote = await (api as any).getNote(noteId);
+        const existingNote = await fetchNoteText(noteId);
         const parsed = extractFinanceMeta(existingNote);
-        const balUsd = Math.round(((balCents.get(a.id) || 0) / 100) * 100) / 100;
+        const rawBalCents = (await api.getAccountBalance(a.id)) || 0;
+        const balUsd = Math.round((rawBalCents / 100) * 100) / 100;
 
         let meta: AccountMeta;
         let todo: string[] = [];
@@ -422,7 +425,7 @@ program
       const draftGroups: DraftDocument["category_groups"] = [];
       for (const g of groups) {
         if (g.hidden || g.is_hidden) continue;
-        const existingNote = await (api as any).getNote(g.id);
+        const existingNote = await fetchNoteText(g.id);
         const parsed = extractFinanceMeta(existingNote);
         let meta: CategoryMeta;
         let hasExisting = false;
@@ -534,8 +537,8 @@ program
       const updates: Array<{ noteId: string; label: string; merged: string }> = [];
 
       for (const t of targets) {
-        const existing = await (api as any).getNote(t.noteId);
-        backup[t.noteId] = existing ?? null;
+        const existing = await fetchNoteText(t.noteId);
+        backup[t.noteId] = existing;
         const merged = upsertFinanceMetaNote(existing, t.payload);
         if (merged !== (existing || "")) {
           updates.push({ noteId: t.noteId, label: t.label, merged });
