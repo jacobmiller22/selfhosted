@@ -258,12 +258,49 @@ export function reconcileAll(input: ReconcileInput): ReconciliationDiff {
     extraEvidence: actualUi?.sidebarPng ? [actualUi.sidebarPng] : []
   });
 
-  // 4. Liquid Cash (Deployable Reserves net of CC float)
+  // 4. Liquid Cash (Deployable Reserves: T0 + T1 + L0 where include_in_runway = 1)
+  // Apply analytics' canonical meta_accounts runway set to CRDT & Actual UI balances for apples-to-apples 4-point parity
+  const runwayAccountIds =
+    analytics && analytics.accounts.some((a) => !a.closed && Boolean(a.liquidityTier))
+      ? new Set(
+          analytics.accounts
+            .filter(
+              (a) =>
+                !a.closed &&
+                a.includeInRunway !== false &&
+                (a.liquidityTier === "T0_instant" ||
+                  a.liquidityTier === "T1_near_cash" ||
+                  a.liquidityTier === "L0_revolving_float")
+            )
+            .map((a) => a.id)
+        )
+      : null;
+
+  const crdtLiquidCash =
+    crdt === null
+      ? null
+      : runwayAccountIds
+        ? crdt.accounts
+            .filter((a) => !a.closed && runwayAccountIds.has(a.id))
+            .reduce((acc, a) => acc + a.balanceCents, 0)
+        : crdt.liquidCashCents;
+
+  const uiLiquidCash =
+    actualUi === null
+      ? null
+      : runwayAccountIds
+        ? actualUi.accounts.length > 0
+          ? actualUi.accounts
+              .filter((a) => a.id !== null && runwayAccountIds.has(a.id) && a.balanceCents !== null)
+              .reduce((acc, a) => acc + (a.balanceCents || 0), 0)
+          : null
+        : actualUi.onBudgetTotalCents;
+
   addUsdMetric({
     metricId: "liquid_cash",
-    label: "Liquid Cash (Deployable Reserves)",
-    actualUiValue: actualUi?.onBudgetTotalCents ?? null,
-    actualCrdtValue: crdt?.liquidCashCents ?? null,
+    label: "Deployable Liquid Cash (Runway Reserves)",
+    actualUiValue: uiLiquidCash,
+    actualCrdtValue: crdtLiquidCash,
     analyticsSqliteValue: analytics?.liquidCashCents ?? null,
     isBalanceSheet: true,
     extraEvidence: actualUi?.sidebarPng ? [actualUi.sidebarPng] : []

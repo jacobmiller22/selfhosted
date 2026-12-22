@@ -277,16 +277,53 @@ async function waitForGrafanaQueriesIdle(
   getInFlightCount: () => number,
   settleMs: number
 ): Promise<void> {
+  const minStableMs = Math.max(300, settleMs);
   const deadline = Date.now() + 15_000;
-  let lastBusy = Date.now();
+  let lastSignature = "";
+  let stableSince = Date.now();
+
   while (Date.now() < deadline) {
-    const spinners = await page
-      .locator('[data-testid="Spinner"], .panel-loading, [aria-label="Loading"]')
-      .count()
-      .catch(() => 0);
-    if (getInFlightCount() > 0 || spinners > 0) {
-      lastBusy = Date.now();
-    } else if (Date.now() - lastBusy >= settleMs) {
+    const snap = await page
+      .evaluate(() => {
+        const spinners = document.querySelectorAll(
+          '[data-testid="Spinner"], .panel-loading, [aria-label="Loading"], [data-testid="data-testid Panel loading bar"]'
+        ).length;
+        const vh = window.innerHeight || 1080;
+        const panels = Array.from(
+          document.querySelectorAll('[data-panelid], [data-viz-panel-key^="panel-"]')
+        );
+        let visiblePanels = 0;
+        let populatedPanels = 0;
+        const sigParts: string[] = [];
+        for (const p of panels) {
+          const rect = p.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) continue;
+          if (rect.bottom < 0 || rect.top > vh) continue;
+          visiblePanels += 1;
+          const text = ((p as HTMLElement).innerText || "").trim();
+          const hasVisual = Boolean(p.querySelector("canvas, svg, table, [role='table']"));
+          if (text.length > 0 || hasVisual) {
+            populatedPanels += 1;
+          }
+          sigParts.push(`${text.length}:${hasVisual ? 1 : 0}:${text.slice(0, 40)}`);
+        }
+        return {
+          spinners,
+          visiblePanels,
+          populatedPanels,
+          signature: sigParts.join("|")
+        };
+      })
+      .catch(() => ({ spinners: 1, visiblePanels: 0, populatedPanels: 0, signature: "" }));
+
+    const allPopulated = snap.visiblePanels === 0 || snap.populatedPanels >= snap.visiblePanels;
+    if (getInFlightCount() > 0 || snap.spinners > 0 || !allPopulated) {
+      lastSignature = snap.signature;
+      stableSince = Date.now();
+    } else if (snap.signature !== lastSignature) {
+      lastSignature = snap.signature;
+      stableSince = Date.now();
+    } else if (Date.now() - stableSince >= minStableMs) {
       return;
     }
     await page.waitForTimeout(150);

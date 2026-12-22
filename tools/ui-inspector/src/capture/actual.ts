@@ -116,15 +116,17 @@ async function extractSidebarAccounts(page: Page): Promise<{
       hasBankSyncBadge: boolean;
     }> = [];
 
-    const onEl = document.querySelector(
-      '[data-testid="onbudget-total"], [data-account-group="onbudget"] [data-testid="group-total"]'
-    ) as HTMLElement | null;
-    const offEl = document.querySelector(
-      '[data-testid="offbudget-total"], [data-account-group="offbudget"] [data-testid="group-total"]'
-    ) as HTMLElement | null;
-    const closedEl = document.querySelector(
-      '[data-testid="closed-total"], [data-account-group="closed"] [data-testid="group-total"]'
-    ) as HTMLElement | null;
+    const onEl = (document.querySelector('[data-testid="sidebar-on-budget-balance"]') ||
+      document.querySelector('[data-testid="__global!onbudget-accounts-balance"]') ||
+      document.querySelector('[data-testid="onbudget-total"]') ||
+      document.querySelector('[data-account-group="onbudget"] [data-testid="group-total"]')) as HTMLElement | null;
+    const offEl = (document.querySelector('[data-testid="sidebar-off-budget-balance"]') ||
+      document.querySelector('[data-testid="__global!offbudget-accounts-balance"]') ||
+      document.querySelector('[data-testid="offbudget-total"]') ||
+      document.querySelector('[data-account-group="offbudget"] [data-testid="group-total"]')) as HTMLElement | null;
+    const closedEl = (document.querySelector('[data-testid="sidebar-closed-accounts-balance"]') ||
+      document.querySelector('[data-testid="closed-total"]') ||
+      document.querySelector('[data-account-group="closed"] [data-testid="group-total"]')) as HTMLElement | null;
 
     const onBudgetTotalText = onEl ? onEl.innerText.trim() : null;
     const offBudgetTotalText = offEl ? offEl.innerText.trim() : null;
@@ -133,21 +135,35 @@ async function extractSidebarAccounts(page: Page): Promise<{
     const links = Array.from(
       document.querySelectorAll('a[href*="/accounts/"], [data-testid="account-item"]')
     );
+    let currentSection: "onbudget" | "offbudget" | "closed" = "onbudget";
     for (const el of links) {
       const href = el.getAttribute("href") || "";
       const idMatch = href.match(/\/accounts\/([^/?#]+)/);
       const id = el.getAttribute("data-account-id") || (idMatch ? idMatch[1] : null);
-      if (id === "all" || href.endsWith("/accounts")) continue;
+      if (id === "onbudget") {
+        currentSection = "onbudget";
+        continue;
+      }
+      if (id === "offbudget") {
+        currentSection = "offbudget";
+        continue;
+      }
+      if (id === "closed") {
+        currentSection = "closed";
+        continue;
+      }
+      if (!id || id === "all" || href.endsWith("/accounts")) continue;
 
       const groupAttr =
         el.getAttribute("data-account-group") ||
         el.closest("[data-account-group]")?.getAttribute("data-account-group") ||
-        "onbudget";
+        currentSection;
       const group: "onbudget" | "offbudget" | "closed" =
         groupAttr === "offbudget" ? "offbudget" : groupAttr === "closed" ? "closed" : "onbudget";
 
       const nameEl = el.querySelector('[data-testid="account-name"], .account-name') as HTMLElement | null;
-      const balEl = el.querySelector('[data-testid="account-balance"], .account-balance') as HTMLElement | null;
+      const balEl = (el.querySelector('[data-testid="account-balance"], .account-balance') ||
+        (id ? document.querySelector(`[data-testid="__global!balance-${id}"]`) : null)) as HTMLElement | null;
 
       let name = nameEl ? nameEl.innerText.trim() : "";
       let balanceText = balEl ? balEl.innerText.trim() : "";

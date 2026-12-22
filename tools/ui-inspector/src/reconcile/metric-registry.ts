@@ -29,10 +29,10 @@ export const METRIC_MATCHER_RULES: MetricMatcherRule[] = [
   },
   {
     metricId: "liquid_cash",
-    label: "Liquid Cash in Hand (Deployable Reserves)",
+    label: "Deployable Liquid Cash (Runway Reserves)",
     preferredPanelIds: [102],
-    titlePatterns: [/\bliquid cash\b/i, /\bdeployable.*cash\b/i, /\bcash in hand\b/i],
-    excludeTitlePatterns: [/runway|months|trend/i]
+    titlePatterns: [/\bdeployable liquid cash\b/i, /\bliquid cash\b/i, /\bdeployable.*cash\b/i, /\bcash in hand\b/i],
+    excludeTitlePatterns: [/\bliquidity runway\b/i, /\bsimulated runway\b/i, /\bjob[- ]loss runway\b/i, /\bmonths\b/i, /\btrend\b/i]
   },
   {
     metricId: "monthly_income",
