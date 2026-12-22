@@ -46,16 +46,16 @@ class TestGrafanaCompose(unittest.TestCase):
         grafana = services.get("grafana", {})
 
         # Strict resource bounds
-        self.assertEqual(grafana.get("mem_limit"), "120m")
+        self.assertEqual(grafana.get("mem_limit"), "256m")
         self.assertEqual(float(grafana.get("cpus")), 0.25)
 
         deploy_res = grafana.get("deploy", {}).get("resources", {})
         limits = deploy_res.get("limits", {})
-        self.assertEqual(limits.get("memory"), "120M")
+        self.assertEqual(limits.get("memory"), "256M")
         self.assertEqual(float(limits.get("cpus")), 0.25)
 
         reservations = deploy_res.get("reservations", {})
-        self.assertEqual(reservations.get("memory"), "60M")
+        self.assertEqual(reservations.get("memory"), "128M")
 
     def test_grafana_environment_variables(self):
         services = self.compose_data.get("services", {})
@@ -81,6 +81,7 @@ class TestGrafanaCompose(unittest.TestCase):
         self.assertEqual(env_map.get("GF_ANALYTICS_CHECK_FOR_UPDATES"), "false")
         self.assertEqual(env_map.get("GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES"), "false")
         self.assertEqual(env_map.get("GF_INSTALL_PLUGINS"), "frser-sqlite-datasource")
+        self.assertEqual(env_map.get("GF_SERVER_ENABLE_GZIP"), "true")
 
     def test_grafana_volume_mounts_and_declarations(self):
         services = self.compose_data.get("services", {})
@@ -148,6 +149,25 @@ class TestGrafanaCompose(unittest.TestCase):
             0,
             f"docker compose config failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}"
         )
+
+    def test_actual_analytics_exporter_service_definition(self):
+        services = self.compose_data.get("services", {})
+        self.assertIn("actual-analytics-exporter", services, "'actual-analytics-exporter' must be defined in monitoring/compose.yml")
+        exp = services["actual-analytics-exporter"]
+        self.assertEqual(exp.get("container_name"), "actual-analytics-exporter")
+        self.assertEqual(exp.get("restart"), "unless-stopped")
+        self.assertEqual(exp.get("mem_limit"), "192m")
+        self.assertEqual(float(exp.get("cpus")), 0.25)
+        volumes = exp.get("volumes", [])
+        self.assertTrue(
+            any("actual-analytics-data:/app/export" in str(v) for v in volumes),
+            f"exporter must mount actual-analytics-data:/app/export, found: {volumes}"
+        )
+        networks = exp.get("networks", [])
+        self.assertIn("monitoring", networks)
+        self.assertIn("nginx-proxy-manager", networks)
+        hc = exp.get("healthcheck", {})
+        self.assertIn("127.0.0.1:3085/health", " ".join(hc.get("test", [])))
 
 
 class TestGrafanaProvisioning(unittest.TestCase):

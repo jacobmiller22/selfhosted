@@ -1,39 +1,43 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# sync_actual_sqlite.sh: Safely snapshots and replicates the decrypted Actual Budget SQLite database
-# to the shared actual-analytics-data volume for Grafana analytics without locking or downtime.
+# sync_actual_sqlite.sh: Safely triggers a read-only Actual Budget SQLite snapshot export
+# from actual-analytics-exporter into the shared actual-analytics-data volume for Grafana.
 
-CONTAINER_NAME="${CONTAINER_NAME:-actual-auto-categorizer}"
+EXPORTER_URL="${EXPORTER_URL:-http://127.0.0.1:3085}"
+CONTAINER_NAME="${CONTAINER_NAME:-actual-analytics-exporter}"
 EXPORT_DIR="${EXPORT_DIR:-/var/lib/docker/volumes/actual-analytics-data/_data}"
 DEST_PATH="${EXPORT_DIR}/db.sqlite"
 
-echo "=== Actual Budget SQLite Snapshot & Replication Pipeline ==="
+echo "=== Actual Budget Read-Only SQLite Snapshot Pipeline ==="
 
-# 1. Check if auto-categorizer container is running
-RUNNING_CONTAINER=$(docker ps --filter "name=actual-auto-categorizer" --format "{{.Names}}" | head -n 1)
-
-if [ -n "$RUNNING_CONTAINER" ]; then
-    echo "Found running auto-categorizer container: $RUNNING_CONTAINER"
-    echo "Triggering snapshot export inside container..."
-    docker exec "$RUNNING_CONTAINER" node -e '
-      import("./dist/actual.js").then(m => {
-        const ok = m.exportDatabaseSnapshot(process.env.ANALYTICS_EXPORT_PATH || "/app/export/db.sqlite");
-        if (!ok) process.exit(1);
-      }).catch(err => { console.error(err); process.exit(1); });
+# 1. Trigger export via loopback HTTP endpoint if reachable, else docker exec
+if command -v curl >/dev/null 2>&1 && curl -fsS -X POST "${EXPORTER_URL}/api/export" >/dev/null 2>&1; then
+    echo "✓ Triggered export via ${EXPORTER_URL}/api/export"
+elif docker ps --filter "name=^/${CONTAINER_NAME}$" --format "{{.Names}}" | grep -q "${CONTAINER_NAME}"; then
+    echo "Triggering snapshot export inside ${CONTAINER_NAME}..."
+    docker exec "${CONTAINER_NAME}" node -e '
+      fetch("http://127.0.0.1:3085/api/export", { method: "POST" })
+        .then(async (r) => {
+          const body = await r.text();
+          if (!r.ok) { console.error(body); process.exit(1); }
+          console.log(body);
+        })
+        .catch((err) => { console.error(err); process.exit(1); });
     '
     echo "✓ Container snapshot export successful."
 else
-    echo "⚠️ Auto-categorizer container not detected. Checking volume directly..."
+    echo "❌ Neither ${EXPORTER_URL} nor container ${CONTAINER_NAME} is reachable." >&2
+    exit 1
 fi
 
-# 2. Check if destination file exists and verify permissions
+# 2. Verify destination file exists on shared volume
 if [ -f "$DEST_PATH" ]; then
     chmod 644 "$DEST_PATH" || true
     FILE_SIZE=$(wc -c < "$DEST_PATH" | tr -d ' ')
     echo "✓ Replicated database available at: $DEST_PATH ($FILE_SIZE bytes, chmod 644)"
 else
-    echo "Notice: Snapshot file will be populated on first auto-categorizer sync cycle."
+    echo "⚠️ Warning: $DEST_PATH not found on host volume path. Check actual-analytics-data mount." >&2
 fi
 
 echo "=== Sync complete ==="

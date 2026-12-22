@@ -13,8 +13,9 @@
 - **Containers**:
   1. `actual_server`: Official Actual Budget server container (`docker.io/actualbudget/actual-server:26.9.0`), listening internally on port `5006`.
   2. `actual-backup`: Automated SQLite backup runner container performing non-blocking snapshots to Backblaze B2.
-  3. `actual-auto-categorizer`: TypeScript ML sidecar daemon listening on host port `3080:3080` to classify bank transactions via local ONNX models.
-  4. `actual-server-staging`: Ephemeral staging container (`profiles: ["staging"]`, host port `5006`, memory limit `256m`, cpu `0.50`, volume `actual-stage-data`).
+  3. `actual-auto-categorizer` *(disabled by default via `profiles: ["ml-legacy"]`)*: Legacy TypeScript ML sidecar daemon (port `3080`). Preserved in Git for optional future use.
+  4. `actual-analytics-exporter` *(active, defined in `monitoring/compose.yml`)*: Strictly read-only Node.js/TypeScript sidecar (`127.0.0.1:3085`) syncing CRDT snapshots and materializing `finance-meta` tables/views into `actual-analytics-data` every 15 minutes.
+  5. `actual-server-staging`: Ephemeral staging container (`profiles: ["staging"]`, host port `5006`, memory limit `256m`, cpu `0.50`, volume `actual-stage-data`).
 - **Persistent Storage**:
   - Production volume: `actual-data` mounted at `/data/` in `actual_server`.
   - Staging volume: `actual-stage-data` mounted at `/data` in `actual-server-staging`.
@@ -38,7 +39,11 @@ ssh bjorn "docker ps --filter name=actual"
 # View Actual Budget server logs
 ssh bjorn "docker logs --tail 100 actual-actual_server-1" # or Coolify container hash name
 
-# View Auto-Categorizer logs
+# Check active analytics exporter health & trigger export (runs in monitoring/compose.yml)
+ssh bjorn "curl -fsS http://127.0.0.1:3085/health"
+ssh bjorn "curl -fsS -X POST http://127.0.0.1:3085/api/export"
+
+# View Auto-Categorizer logs (only if ml-legacy profile is enabled)
 ssh bjorn "docker logs --tail 100 actual-auto-categorizer"
 
 # Restart Actual stack

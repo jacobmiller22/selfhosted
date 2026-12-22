@@ -551,8 +551,9 @@ class TestActualStagingDocsAndConfiguration(unittest.TestCase):
         elif isinstance(stage_networks, list):
             self.assertIn("staging-net", stage_networks)
 
-        # Check actual-auto-categorizer has access to staging-net
+        # Check actual-auto-categorizer is gated under ml-legacy profile and retains staging-net
         categorizer_svc = services.get("actual-auto-categorizer", {})
+        self.assertIn("ml-legacy", categorizer_svc.get("profiles", []))
         cat_networks = categorizer_svc.get("networks", [])
         self.assertIn("staging-net", cat_networks)
 
