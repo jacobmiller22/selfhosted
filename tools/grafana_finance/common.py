@@ -28,9 +28,18 @@ SHARED_NAV_LINKS = [
 SPLIT_TX_GUARD = "COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)"
 NON_TRANSFER_GUARD = "t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')"
 
+# Attribute migrated joint "Income" category paychecks to the receiving account's owner ([J]/[P])
+EFFECTIVE_INCOME_OWNER_EXPR = (
+    "LOWER(CASE WHEN LOWER(COALESCE(mc.owner, 'joint')) = 'joint' "
+    "THEN COALESCE(ma.owner, 'joint') ELSE mc.owner END)"
+)
+
 ANCHOR_CTE = """anchor AS (
   SELECT
-    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d
+    MIN(
+      COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)),
+      CAST(strftime('%Y%m%d', 'now') AS INTEGER)
+    ) AS max_d
   FROM transactions
   WHERE COALESCE(tombstone, 0) = 0
 ),

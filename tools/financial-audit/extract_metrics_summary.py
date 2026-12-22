@@ -191,7 +191,7 @@ def _compute_split_parity(conn: sqlite3.Connection) -> int:
     return int(row["diff_cents"]) if row and row["diff_cents"] is not None else 0
 
 
-def _compute_anchor_date(conn: sqlite3.Connection) -> tuple[int, str, int]:
+def _compute_anchor_date(conn: sqlite3.Connection, now_epoch: int) -> tuple[int, str, int]:
     row = conn.execute(
         """
         SELECT
@@ -203,10 +203,12 @@ def _compute_anchor_date(conn: sqlite3.Connection) -> tuple[int, str, int]:
         """
     ).fetchone()
     tx_count = int(row["tx_count"] or 0) if row else 0
-    max_date = int(row["max_date"]) if row and row["max_date"] is not None else int(
-        datetime.date.today().strftime("%Y%m%d")
-    )
-    anchor_iso = _int_date_to_iso(max_date) or datetime.date.today().isoformat()
+    today_dt = datetime.datetime.fromtimestamp(now_epoch, tz=datetime.timezone.utc).date()
+    today_int = int(today_dt.strftime("%Y%m%d"))
+    raw_max = int(row["max_date"]) if row and row["max_date"] is not None else today_int
+    # Clamp anchor date <= today so future-dated scheduled posts never skew rolling windows
+    max_date = min(raw_max, today_int)
+    anchor_iso = _int_date_to_iso(max_date) or today_dt.isoformat()
     return max_date, anchor_iso, tx_count
 
 
@@ -589,18 +591,20 @@ def _compute_envelopes(
         rows = conn.execute(
             """
             SELECT
-              month,
-              category_id,
-              category_name,
-              group_name,
-              spend_tier,
-              carry_in_usd,
-              budgeted_usd,
-              activity_usd,
-              carryover_flag,
-              available_usd
-            FROM v_envelope_balances
-            WHERE month = ?
+              eb.month,
+              eb.category_id,
+              eb.category_name,
+              eb.group_name,
+              eb.spend_tier,
+              eb.carry_in_usd,
+              eb.budgeted_usd,
+              eb.activity_usd,
+              eb.carryover_flag,
+              eb.available_usd,
+              COALESCE(mc.include_in_core_burn, 0) AS include_in_core_burn
+            FROM v_envelope_balances eb
+            LEFT JOIN meta_categories mc ON mc.category_id = eb.category_id
+            WHERE eb.month = ?
             """,
             (anchor_month,),
         ).fetchall()
@@ -707,7 +711,11 @@ def _compute_envelopes(
               ROUND(budgeted_cents / 100.0, 2) AS budgeted_usd,
               ROUND(activity_cents / 100.0, 2) AS activity_usd,
               carryover_flag,
-              ROUND(ending_cents / 100.0, 2) AS available_usd
+              ROUND(ending_cents / 100.0, 2) AS available_usd,
+              CASE
+                WHEN LOWER(group_name) LIKE '%one-time%' OR LOWER(group_name) LIKE '%investment%' OR LOWER(group_name) LIKE '%saving%' THEN 0
+                ELSE 1
+              END AS include_in_core_burn
             FROM envelope_walk
             WHERE month = ?
             """,
@@ -721,12 +729,14 @@ def _compute_envelopes(
     positive_reserves = sum(max(0.0, float(r["available_usd"] or 0.0)) for r in rows)
 
     deficits = [r for r in rows if float(r["available_usd"] or 0.0) < -0.005]
+    op_deficits = [r for r in deficits if int(r["include_in_core_burn"] or 0) == 1]
     deficits.sort(key=lambda r: float(r["available_usd"] or 0.0))
     top_deficits = []
     for idx, r in enumerate(deficits[:10], start=1):
         entry: dict[str, Any] = {
             "category_ref": f"{r['spend_tier']}#{idx}",
             "spend_tier": r["spend_tier"],
+            "include_in_core_burn": bool(r["include_in_core_burn"]),
             "carry_in_usd": _r2(r["carry_in_usd"]),
             "budgeted_usd": _r2(r["budgeted_usd"]),
             "activity_usd": _r2(r["activity_usd"]),
@@ -747,6 +757,8 @@ def _compute_envelopes(
         "positive_rollover_reserves_usd": _r2(positive_reserves),
         "deficit_category_count": len(deficits),
         "deficit_total_usd": _r2(abs(sum(float(r["available_usd"] or 0.0) for r in deficits))),
+        "operational_deficit_category_count": len(op_deficits),
+        "operational_deficit_total_usd": _r2(abs(sum(float(r["available_usd"] or 0.0) for r in op_deficits))),
         "top_deficits": top_deficits,
     }
 
@@ -762,15 +774,27 @@ def _compute_cashflow(
     start_365d = _shift_int_date(anchor_date, -364)
 
     if enriched:
-        # 90-day income by earner owner
+        # 90-day income by effective earner owner:
+        # 1) Gracefully includes tombstoned categories referenced by active transactions via LEFT JOIN meta_categories
+        # 2) When income is in a joint category ("Income"), falls back to receiving account owner (meta_accounts.owner)
         inc_rows = conn.execute(
             """
             SELECT
-              LOWER(COALESCE(mc.owner, 'joint')) AS owner,
+              LOWER(
+                CASE
+                  WHEN LOWER(COALESCE(mc.owner, 'joint')) != 'joint' THEN mc.owner
+                  WHEN c.name LIKE '%[J]%' THEN 'j'
+                  WHEN c.name LIKE '%[P]%' THEN 'p'
+                  WHEN LOWER(COALESCE(ma.owner, 'joint')) != 'joint' THEN ma.owner
+                  ELSE 'joint'
+                END
+              ) AS owner,
               SUM(t.amount) / 100.0 AS total_usd
             FROM transactions t
             JOIN accounts a ON t.acct = a.id
-            JOIN meta_categories mc ON t.category = mc.category_id
+            JOIN categories c ON t.category = c.id
+            LEFT JOIN meta_accounts ma ON ma.account_id = t.acct
+            LEFT JOIN meta_categories mc ON t.category = mc.category_id
             LEFT JOIN payees p ON t.description = p.id
             WHERE COALESCE(t.tombstone, 0) = 0
               AND COALESCE(a.tombstone, 0) = 0
@@ -778,7 +802,8 @@ def _compute_cashflow(
               AND (t.isParent IS NULL OR t.isParent = 0)
               AND t.transferred_id IS NULL
               AND (p.transfer_acct IS NULL OR p.transfer_acct = '')
-              AND mc.is_income = 1
+              AND COALESCE(mc.is_income, c.is_income, 0) = 1
+              AND COALESCE(c.name, '') != 'Starting Balances'
               AND t.date >= ? AND t.date <= ?
             GROUP BY 1
             """,
@@ -1537,7 +1562,7 @@ def extract_metrics_summary(
         enriched = REQUIRED_ENRICHED_OBJECTS.issubset(objects)
         data_gaps: list[dict[str, Any]] = []
 
-        anchor_date, anchor_iso, tx_count = _compute_anchor_date(conn)
+        anchor_date, anchor_iso, tx_count = _compute_anchor_date(conn, now_ts)
         anchor_month = int(str(anchor_date)[:6])
         split_parity_diff = _compute_split_parity(conn)
 

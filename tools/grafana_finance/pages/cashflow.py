@@ -6,6 +6,7 @@ from typing import Any
 
 from ..common import (
     ANCHOR_CTE,
+    EFFECTIVE_INCOME_OWNER_EXPR,
     NON_TRANSFER_GUARD,
     SPLIT_TX_GUARD,
     bargauge_panel,
@@ -24,6 +25,7 @@ from ..common import (
 
 def build_cashflow_dashboard() -> dict[str, Any]:
     own_mc = owner_filter("mc.owner")
+    own_inc = owner_filter(EFFECTIVE_INCOME_OWNER_EXPR)
     tier_filter = "(LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')"
     grp_filter = "('$category_group' = '__ALL__' OR mc.group_name = '$category_group')"
     lookback = "CAST('$lookback_days' AS INTEGER)"
@@ -34,7 +36,7 @@ def build_cashflow_dashboard() -> dict[str, Any]:
         stat_panel(
             panel_id=201,
             title="Monthly Income (T-90D Avg)",
-            description="Rolling 90-day average monthly on-budget net income (split-safe, transfers excluded), filtered by Owner.",
+            description="Rolling 90-day average monthly on-budget net income (split-safe, transfers excluded; joint Income category attributes by receiving account owner).",
             grid_pos={"h": 4, "w": 6, "x": 0, "y": 0},
             thresholds=[
                 {"color": "red", "value": None},
@@ -47,6 +49,7 @@ SELECT
   ROUND(COALESCE(SUM(t.amount) / 100.0 / 3.0, 0.0), 2) AS "Monthly Income"
 FROM transactions t
 JOIN accounts a ON t.acct = a.id
+LEFT JOIN meta_accounts ma ON ma.account_id = t.acct
 JOIN meta_categories mc ON t.category = mc.category_id
 LEFT JOIN payees p ON t.description = p.id
 CROSS JOIN anchor_dt ad
@@ -55,7 +58,7 @@ WHERE {SPLIT_TX_GUARD}
   AND COALESCE(a.offbudget, 0) = 0
   AND {NON_TRANSFER_GUARD}
   AND mc.is_income = 1
-  AND {own_mc}
+  AND {own_inc}
   AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)
   AND t.date <= ad.max_d
 """,
@@ -188,17 +191,18 @@ WHERE {SPLIT_TX_GUARD}
         timeseries_panel(
             panel_id=205,
             title="12-Month Cash Flow Trend (Income vs Core Burn vs Surplus)",
-            description="Monthly on-budget net income, net core living burn, and cash surplus over the trailing 12 months anchored to MAX(t.date).",
+            description="Monthly on-budget net income, net core living burn, and cash surplus over the trailing 12 months anchored to <= today.",
             grid_pos={"h": 8, "w": 12, "x": 0, "y": 4},
             sql=f"""
 WITH {ANCHOR_CTE},
 monthly AS (
   SELECT
     substr(CAST(t.date AS TEXT), 1, 4) || '-' || substr(CAST(t.date AS TEXT), 5, 2) || '-01' AS m_iso,
-    SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 AS income_usd,
-    -SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND {tier_filter} AND {grp_filter} THEN t.amount ELSE 0 END) / 100.0 AS core_usd
+    SUM(CASE WHEN mc.is_income = 1 AND {own_inc} THEN t.amount ELSE 0 END) / 100.0 AS income_usd,
+    -SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND {own_mc} AND {tier_filter} AND {grp_filter} THEN t.amount ELSE 0 END) / 100.0 AS core_usd
   FROM transactions t
   JOIN accounts a ON t.acct = a.id
+  LEFT JOIN meta_accounts ma ON ma.account_id = t.acct
   JOIN meta_categories mc ON t.category = mc.category_id
   LEFT JOIN payees p ON t.description = p.id
   CROSS JOIN anchor_dt ad
@@ -206,7 +210,6 @@ monthly AS (
     AND COALESCE(a.tombstone, 0) = 0
     AND COALESCE(a.offbudget, 0) = 0
     AND {NON_TRANSFER_GUARD}
-    AND {own_mc}
     AND t.date >= CAST(strftime('%Y%m01', date(ad.max_iso, '-11 month')) AS INTEGER)
     AND t.date <= ad.max_d
   GROUP BY 1
@@ -312,31 +315,31 @@ ORDER BY d ASC
                 {"matcher": {"id": "byName", "options": "Linear Budget Envelope ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "red", "mode": "fixed"}}, {"id": "custom.lineStyle", "value": {"dash": [8, 8]}}]},
             ],
         ),
-        # 7. Actual Budget Envelope Health (True Carryover Rollovers)
+        # 7. Actual Budget Envelope Health (True Carryover Rollovers, Core-Burn Filtered)
         table_panel(
             panel_id=207,
-            title="Actual Budget Envelope Health (With True Carryover Rollovers)",
-            description="True Actual envelope balances from v_envelope_balances (Carry-In + Budgeted + Net Activity = Available) for the latest data month.",
+            title="Operational Budget Envelopes (Core-Burn, True Carryovers)",
+            description="True Actual envelope balances from v_envelope_balances filtered strictly to operational core-burn categories (include_in_core_burn = 1) so historical One-Time carryovers never distort monthly variance.",
             grid_pos={"h": 8, "w": 14, "x": 0, "y": 12},
             sql=f"""
 WITH {ANCHOR_CTE}
 SELECT
   eb.group_name AS "Group",
   eb.category_name AS "Category",
-  eb.spend_tier AS "Spend Tier",
-  eb.carry_in_usd AS "Carry-In ($)",
-  eb.budgeted_usd AS "Budgeted ($)",
-  eb.activity_usd AS "Net Activity ($)",
-  eb.available_usd AS "Available ($)",
+  eb.carry_in_usd AS "Carry-In",
+  eb.budgeted_usd AS "Budgeted",
+  eb.activity_usd AS "Activity",
+  eb.available_usd AS "Available",
   CASE
     WHEN eb.available_usd < -0.01 THEN '🔴 Deficit'
     WHEN eb.available_usd < 50.0 AND eb.budgeted_usd > 0 THEN '🟡 Tight'
     ELSE '🟢 Funded'
-  END AS "Envelope Status"
+  END AS "Status"
 FROM v_envelope_balances eb
 JOIN meta_categories mc ON mc.category_id = eb.category_id
 CROSS JOIN anchor_dt ad
 WHERE eb.month = ad.max_month
+  AND mc.include_in_core_burn = 1
   AND mc.is_hidden = 0
   AND {own_mc}
   AND {tier_filter}
@@ -345,18 +348,18 @@ WHERE eb.month = ad.max_month
 ORDER BY eb.available_usd ASC
 """,
             overrides=[
-                unit_override("Carry-In ($)", "currencyUSD"),
-                unit_override("Budgeted ($)", "currencyUSD"),
-                unit_override("Net Activity ($)", "currencyUSD"),
+                unit_override("Carry-In", "currencyUSD"),
+                unit_override("Budgeted", "currencyUSD"),
+                unit_override("Activity", "currencyUSD"),
                 {
-                    "matcher": {"id": "byName", "options": "Available ($)"},
+                    "matcher": {"id": "byName", "options": "Available"},
                     "properties": [
                         {"id": "unit", "value": "currencyUSD"},
                         {"id": "color", "value": {"mode": "thresholds"}},
                         {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "red", "value": None}, {"color": "yellow", "value": 0}, {"color": "green", "value": 50}]}},
                     ],
                 },
-                {"matcher": {"id": "byName", "options": "Envelope Status"}, "properties": [{"id": "custom.align", "value": "center"}]},
+                {"matcher": {"id": "byName", "options": "Status"}, "properties": [{"id": "custom.align", "value": "center"}]},
             ],
         ),
         # 8. Spend Split by Tier (meta_categories.spend_tier)
