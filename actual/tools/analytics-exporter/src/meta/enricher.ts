@@ -65,6 +65,13 @@ interface RawNoteRow {
   note: string | null;
 }
 
+function inferBracketOwner(name: string): "j" | "p" | "joint" {
+  const lower = name.toLowerCase();
+  if (lower.includes("[p]")) return "p";
+  if (lower.includes("[j]")) return "j";
+  return "joint";
+}
+
 export function enrichAnalyticsSnapshot(
   dbPath: string,
   options: EnrichOptions
@@ -77,6 +84,10 @@ export function enrichAnalyticsSnapshot(
     const nowDate = new Date();
     const exportedAtUtc = nowDate.toISOString();
     const exportedAtEpoch = Math.floor(nowDate.getTime() / 1000);
+    const todayYyyymmdd =
+      nowDate.getUTCFullYear() * 10000 +
+      (nowDate.getUTCMonth() + 1) * 100 +
+      nowDate.getUTCDate();
 
     let summary!: ExportStatusSummary;
 
@@ -90,13 +101,32 @@ export function enrichAnalyticsSnapshot(
 
       const categories = db
         .prepare(
-          "SELECT id, name, cat_group, COALESCE(is_income,0) AS is_income, COALESCE(hidden,0) AS hidden, COALESCE(tombstone,0) AS tombstone FROM categories WHERE COALESCE(tombstone,0) = 0"
+          `SELECT id, name, cat_group, COALESCE(is_income,0) AS is_income, COALESCE(hidden,0) AS hidden, COALESCE(tombstone,0) AS tombstone
+           FROM categories
+           WHERE COALESCE(tombstone,0) = 0
+              OR id IN (
+                SELECT DISTINCT category
+                FROM transactions
+                WHERE COALESCE(tombstone,0) = 0 AND category IS NOT NULL
+              )`
         )
         .all() as RawCategoryRow[];
 
       const groups = db
         .prepare(
-          "SELECT id, name, COALESCE(is_income,0) AS is_income, COALESCE(hidden,0) AS hidden, COALESCE(tombstone,0) AS tombstone FROM category_groups WHERE COALESCE(tombstone,0) = 0"
+          `SELECT id, name, COALESCE(is_income,0) AS is_income, COALESCE(hidden,0) AS hidden, COALESCE(tombstone,0) AS tombstone
+           FROM category_groups
+           WHERE COALESCE(tombstone,0) = 0
+              OR id IN (
+                SELECT DISTINCT cat_group
+                FROM categories
+                WHERE cat_group IS NOT NULL
+                  AND id IN (
+                    SELECT DISTINCT category
+                    FROM transactions
+                    WHERE COALESCE(tombstone,0) = 0 AND category IS NOT NULL
+                  )
+              )`
         )
         .all() as RawGroupRow[];
 
@@ -206,6 +236,7 @@ export function enrichAnalyticsSnapshot(
 
       // 3. Drop and recreate meta_* tables & v_* views cleanly
       db.exec(`
+        DROP VIEW IF EXISTS v_income_transactions;
         DROP VIEW IF EXISTS v_envelope_balances;
         DROP VIEW IF EXISTS v_sector_exposure;
         DROP VIEW IF EXISTS v_category_classification;
@@ -214,6 +245,7 @@ export function enrichAnalyticsSnapshot(
         DROP VIEW IF EXISTS v_debt_inventory;
         DROP VIEW IF EXISTS v_account_classification;
 
+        DROP TABLE IF EXISTS meta_envelope_balances;
         DROP TABLE IF EXISTS meta_export_status;
         DROP TABLE IF EXISTS meta_accounts;
         DROP TABLE IF EXISTS meta_account_sectors;
@@ -334,6 +366,21 @@ export function enrichAnalyticsSnapshot(
           severity TEXT NOT NULL,
           code TEXT NOT NULL,
           message TEXT NOT NULL
+        );
+
+        CREATE TABLE meta_envelope_balances (
+          month INTEGER NOT NULL,
+          category_id TEXT NOT NULL,
+          category_name TEXT NOT NULL,
+          group_name TEXT NOT NULL,
+          spend_tier TEXT NOT NULL,
+          include_in_core_burn INTEGER NOT NULL,
+          carry_in_usd REAL NOT NULL,
+          budgeted_usd REAL NOT NULL,
+          activity_usd REAL NOT NULL,
+          carryover_flag INTEGER NOT NULL,
+          available_usd REAL NOT NULL,
+          PRIMARY KEY (month, category_id)
         );
       `);
 
@@ -591,7 +638,7 @@ export function enrichAnalyticsSnapshot(
             issues.push(...res.issues);
             if (res.meta) groupMetaMap.set(grp.id, res.meta);
           }
-        } else if (grp.hidden === 0 && grp.is_income === 0) {
+        } else if (grp.tombstone === 0 && grp.hidden === 0 && grp.is_income === 0) {
           issues.push({
             entity_type: "category_group",
             entity_id: grp.id,
@@ -614,7 +661,9 @@ export function enrichAnalyticsSnapshot(
         const grp = groupMap.get(cat.cat_group);
         const grpName = grp?.name || "Unknown";
         const grpHidden = grp?.hidden || 0;
-        const isHidden = cat.hidden === 1 || grpHidden === 1 ? 1 : 0;
+        const isHidden = cat.hidden === 1 || cat.tombstone === 1 || grpHidden === 1 ? 1 : 0;
+        const isIncome = cat.is_income === 1 || grp?.is_income === 1 ? 1 : 0;
+        const bracketOwner = inferBracketOwner(cat.name);
 
         let catMeta: CategoryMeta | null = null;
         let source: "category" | "group" | "default" = "default";
@@ -646,15 +695,19 @@ export function enrichAnalyticsSnapshot(
         }
 
         if (catMeta) {
+          const resolvedOwner =
+            source === "group" && catMeta.owner === "joint" && bracketOwner !== "joint"
+              ? bracketOwner
+              : catMeta.owner;
           insertCat.run(
             cat.id,
             cat.name,
             cat.cat_group,
             grpName,
-            cat.is_income,
+            isIncome,
             isHidden,
             catMeta.spend_tier,
-            catMeta.owner,
+            resolvedOwner,
             catMeta.austerity_keep_pct,
             catMeta.amortize_months ?? null,
             catMeta.include_in_core_burn ? 1 : 0,
@@ -664,7 +717,7 @@ export function enrichAnalyticsSnapshot(
           const isSavings = grpName.toLowerCase().includes("investment") || grpName.toLowerCase().includes("saving");
           const isOneTime = grpName.toLowerCase().includes("one-time");
           const fallbackTier =
-            cat.is_income === 1
+            isIncome === 1
               ? "income_primary"
               : isSavings
                 ? "savings_transfer"
@@ -676,13 +729,13 @@ export function enrichAnalyticsSnapshot(
             cat.name,
             cat.cat_group,
             grpName,
-            cat.is_income,
+            isIncome,
             isHidden,
             fallbackTier,
-            "joint",
-            cat.is_income === 1 ? 100 : isSavings || isOneTime ? 0 : 50,
+            bracketOwner,
+            isIncome === 1 ? 100 : isSavings || isOneTime ? 0 : 50,
             isOneTime ? 60 : null,
-            cat.is_income === 0 && !isSavings && !isOneTime ? 1 : 0,
+            isIncome === 0 && !isSavings && !isOneTime ? 1 : 0,
             "default"
           );
         }
@@ -707,6 +760,10 @@ export function enrichAnalyticsSnapshot(
       const warningCount = issues.filter((i) => i.severity === "WARNING").length;
       const coveragePct =
         openAccountCount > 0 ? Math.round((classifiedOpenAccountCount / openAccountCount) * 1000) / 10 : 100.0;
+      const clampedMaxTxDate =
+        txStats.max_d !== null && txStats.max_d !== undefined
+          ? Math.min(txStats.max_d, todayYyyymmdd)
+          : null;
 
       summary = {
         exported_at_utc: exportedAtUtc,
@@ -714,7 +771,7 @@ export function enrichAnalyticsSnapshot(
         actual_sync_id: options.syncId,
         source_tx_count: txStats.cnt || 0,
         source_min_tx_date: txStats.min_d ?? null,
-        source_max_tx_date: txStats.max_d ?? null,
+        source_max_tx_date: clampedMaxTxDate,
         open_account_count: openAccountCount,
         classified_open_account_count: classifiedOpenAccountCount,
         classification_coverage_pct: coveragePct,
@@ -747,7 +804,111 @@ export function enrichAnalyticsSnapshot(
         summary.exporter_commit
       );
 
-      // 8. Create 7 authoritative read-only SQL views
+      // 7b. Materialize meta_envelope_balances in O(months * categories) with indexes
+      const months = (
+        db
+          .prepare(
+            `SELECT month FROM (
+               SELECT DISTINCT month FROM zero_budgets WHERE month IS NOT NULL
+               UNION
+               SELECT DISTINCT CAST(substr(CAST(date AS TEXT), 1, 6) AS INTEGER) AS month
+               FROM transactions
+               WHERE COALESCE(tombstone, 0) = 0 AND date IS NOT NULL AND date <= ?
+             )
+             WHERE month IS NOT NULL
+             ORDER BY month ASC`
+          )
+          .all(todayYyyymmdd) as Array<{ month: number }>
+      ).map((r) => r.month);
+
+      const envCategories = db
+        .prepare(
+          `SELECT mc.category_id, mc.category_name, mc.group_name, mc.spend_tier, mc.include_in_core_burn
+           FROM meta_categories mc
+           JOIN categories c ON c.id = mc.category_id
+           WHERE COALESCE(c.tombstone, 0) = 0 AND mc.is_income = 0`
+        )
+        .all() as Array<{
+          category_id: string;
+          category_name: string;
+          group_name: string;
+          spend_tier: string;
+          include_in_core_burn: number;
+        }>;
+
+      const zbMap = new Map<string, { amount: number; carryover: number }>();
+      for (const r of db
+        .prepare("SELECT month, category, COALESCE(amount, 0) AS amount, COALESCE(carryover, 0) AS carryover FROM zero_budgets")
+        .all() as Array<{ month: number; category: string; amount: number; carryover: number }>) {
+        zbMap.set(`${r.month}:${r.category}`, { amount: r.amount, carryover: r.carryover });
+      }
+
+      const actMap = new Map<string, number>();
+      for (const r of db
+        .prepare(
+          `SELECT
+             CAST(substr(CAST(t.date AS TEXT), 1, 6) AS INTEGER) AS month,
+             t.category AS category_id,
+             SUM(t.amount) AS activity_cents
+           FROM transactions t
+           JOIN accounts a ON t.acct = a.id
+           LEFT JOIN payees p ON t.description = p.id
+           WHERE COALESCE(t.tombstone, 0) = 0
+             AND COALESCE(a.tombstone, 0) = 0
+             AND COALESCE(a.offbudget, 0) = 0
+             AND (t.isParent IS NULL OR t.isParent = 0)
+             AND t.transferred_id IS NULL
+             AND (p.transfer_acct IS NULL OR p.transfer_acct = '')
+             AND t.category IS NOT NULL
+           GROUP BY 1, 2`
+        )
+        .all() as Array<{ month: number; category_id: string; activity_cents: number }>) {
+        actMap.set(`${r.month}:${r.category_id}`, r.activity_cents);
+      }
+
+      const insertEnv = db.prepare(
+        `INSERT INTO meta_envelope_balances (
+          month, category_id, category_name, group_name, spend_tier, include_in_core_burn,
+          carry_in_usd, budgeted_usd, activity_usd, carryover_flag, available_usd
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+
+      for (const cat of envCategories) {
+        let prevEnding = 0;
+        let prevCarryover = 0;
+        for (let i = 0; i < months.length; i++) {
+          const month = months[i];
+          const key = `${month}:${cat.category_id}`;
+          const zb = zbMap.get(key);
+          const budgeted = zb ? zb.amount : 0;
+          const carryoverFlag = zb ? zb.carryover : 0;
+          const activity = actMap.get(key) || 0;
+          const carryIn = i === 0 ? 0 : prevEnding >= 0 || prevCarryover === 1 ? prevEnding : 0;
+          const ending = carryIn + budgeted + activity;
+          insertEnv.run(
+            month,
+            cat.category_id,
+            cat.category_name,
+            cat.group_name,
+            cat.spend_tier,
+            cat.include_in_core_burn,
+            Math.round((carryIn / 100) * 100) / 100,
+            Math.round((budgeted / 100) * 100) / 100,
+            Math.round((activity / 100) * 100) / 100,
+            carryoverFlag,
+            Math.round((ending / 100) * 100) / 100
+          );
+          prevEnding = ending;
+          prevCarryover = carryoverFlag;
+        }
+      }
+
+      db.exec(`
+        CREATE INDEX idx_env_month_cat ON meta_envelope_balances(month, category_id);
+        CREATE INDEX idx_env_cat_month ON meta_envelope_balances(category_id, month);
+      `);
+
+      // 8. Create authoritative read-only SQL views
       db.exec(`
         CREATE VIEW v_account_classification AS
         WITH bal AS (
@@ -859,9 +1020,13 @@ export function enrichAnalyticsSnapshot(
 
         CREATE VIEW v_liquidity_ladder AS
         WITH anchor AS (
-          SELECT COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d
+          SELECT MIN(
+            COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)),
+            CAST(strftime('%Y%m%d', 'now') AS INTEGER)
+          ) AS max_d
           FROM transactions
           WHERE COALESCE(tombstone, 0) = 0
+            AND date <= CAST(strftime('%Y%m%d', 'now') AS INTEGER)
         ),
         core_burn AS (
           SELECT MAX(1.0, COALESCE(SUM(-t.amount) / 100.0, 0.0) / 3.0) AS monthly_core_burn
@@ -874,6 +1039,7 @@ export function enrichAnalyticsSnapshot(
             AND t.transferred_id IS NULL
             AND (p.transfer_acct IS NULL OR p.transfer_acct = '')
             AND mc.include_in_core_burn = 1
+            AND t.date <= a.max_d
             AND t.date >= CAST(strftime('%Y%m%d', date(
               substr(CAST(a.max_d AS TEXT),1,4)||'-'||substr(CAST(a.max_d AS TEXT),5,2)||'-'||substr(CAST(a.max_d AS TEXT),7,2),
               '-90 day'
@@ -934,92 +1100,43 @@ export function enrichAnalyticsSnapshot(
         ORDER BY exposure_usd DESC;
 
         CREATE VIEW v_envelope_balances AS
-        WITH RECURSIVE
-        months_raw AS (
-          SELECT DISTINCT month FROM zero_budgets
-          UNION
-          SELECT DISTINCT CAST(substr(CAST(date AS TEXT), 1, 6) AS INTEGER) AS month
-          FROM transactions
-          WHERE COALESCE(tombstone, 0) = 0 AND date IS NOT NULL
-        ),
-        months_ordered AS (
-          SELECT month, ROW_NUMBER() OVER (ORDER BY month ASC) AS rn
-          FROM months_raw
-          WHERE month IS NOT NULL
-        ),
-        cat_activity AS (
-          SELECT
-            CAST(substr(CAST(t.date AS TEXT), 1, 6) AS INTEGER) AS month,
-            t.category AS category_id,
-            SUM(t.amount) AS activity_cents
-          FROM transactions t
-          JOIN accounts a ON t.acct = a.id
-          LEFT JOIN payees p ON t.description = p.id
-          WHERE COALESCE(t.tombstone, 0) = 0
-            AND COALESCE(a.tombstone, 0) = 0
-            AND COALESCE(a.offbudget, 0) = 0
-            AND (t.isParent IS NULL OR t.isParent = 0)
-            AND t.transferred_id IS NULL
-            AND (p.transfer_acct IS NULL OR p.transfer_acct = '')
-            AND t.category IS NOT NULL
-          GROUP BY 1, 2
-        ),
-        cat_month AS (
-          SELECT
-            m.rn,
-            m.month,
-            c.id AS category_id,
-            COALESCE(zb.amount, 0) AS budgeted_cents,
-            COALESCE(ca.activity_cents, 0) AS activity_cents,
-            COALESCE(zb.carryover, 0) AS carryover_flag
-          FROM months_ordered m
-          CROSS JOIN categories c
-          LEFT JOIN zero_budgets zb ON zb.month = m.month AND zb.category = c.id
-          LEFT JOIN cat_activity ca ON ca.month = m.month AND ca.category_id = c.id
-          WHERE COALESCE(c.tombstone, 0) = 0 AND COALESCE(c.is_income, 0) = 0
-        ),
-        envelope_walk AS (
-          SELECT
-            rn,
-            month,
-            category_id,
-            0 AS carry_in_cents,
-            budgeted_cents,
-            activity_cents,
-            carryover_flag,
-            budgeted_cents + activity_cents AS ending_cents
-          FROM cat_month
-          WHERE rn = 1
-          UNION ALL
-          SELECT
-            cm.rn,
-            cm.month,
-            cm.category_id,
-            CASE
-              WHEN ew.ending_cents >= 0 OR ew.carryover_flag = 1 THEN ew.ending_cents
-              ELSE 0
-            END AS carry_in_cents,
-            cm.budgeted_cents,
-            cm.activity_cents,
-            cm.carryover_flag,
-            (CASE WHEN ew.ending_cents >= 0 OR ew.carryover_flag = 1 THEN ew.ending_cents ELSE 0 END)
-              + cm.budgeted_cents + cm.activity_cents AS ending_cents
-          FROM cat_month cm
-          JOIN envelope_walk ew ON ew.category_id = cm.category_id AND cm.rn = ew.rn + 1
-        )
         SELECT
-          ew.month,
-          ew.category_id,
+          month,
+          category_id,
+          category_name,
+          group_name,
+          spend_tier,
+          include_in_core_burn,
+          carry_in_usd,
+          budgeted_usd,
+          activity_usd,
+          carryover_flag,
+          available_usd
+        FROM meta_envelope_balances;
+
+        CREATE VIEW v_income_transactions AS
+        SELECT
+          t.id AS tx_id,
+          t.date,
+          t.acct AS account_id,
+          ma.account_name,
+          t.category AS category_id,
           mc.category_name,
-          mc.group_name,
-          mc.spend_tier,
-          ROUND(ew.carry_in_cents / 100.0, 2) AS carry_in_usd,
-          ROUND(ew.budgeted_cents / 100.0, 2) AS budgeted_usd,
-          ROUND(ew.activity_cents / 100.0, 2) AS activity_usd,
-          ew.carryover_flag,
-          ROUND(ew.ending_cents / 100.0, 2) AS available_usd
-        FROM envelope_walk ew
-        JOIN meta_categories mc ON mc.category_id = ew.category_id;
+          CASE
+            WHEN mc.owner != 'joint' THEN mc.owner
+            WHEN ma.owner != 'joint' THEN ma.owner
+            ELSE 'joint'
+          END AS effective_owner,
+          ROUND(t.amount / 100.0, 2) AS amount_usd
+        FROM transactions t
+        JOIN meta_categories mc ON t.category = mc.category_id
+        JOIN meta_accounts ma ON t.acct = ma.account_id
+        LEFT JOIN payees p ON t.description = p.id
+        WHERE COALESCE(t.tombstone, 0) = 0
+          AND (t.isParent IS NULL OR t.isParent = 0)
+          AND t.transferred_id IS NULL
+          AND (p.transfer_acct IS NULL OR p.transfer_acct = '')
+          AND mc.is_income = 1;
       `);
     });
 
