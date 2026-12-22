@@ -41,7 +41,7 @@ Authoritative architectural specifications, network diagrams, disaster recovery 
 
 | Service Directory | Core Containers | Internal Port | Ingress Domain / Route | Primary Role |
 | :--- | :--- | :--- | :--- | :--- |
-| [`actual/`](actual/) | `actual_server`<br>`actual-auto-categorizer`<br>`actual-backup` | `5006`<br>`3080` | `https://budget.cloud.jacobmiller22.com` | Personal finance management, local bank statement importer, and ML auto-categorizer sidecar. |
+| [`actual/`](actual/) | `actual_server`<br>`actual-backup`<br>`actual-auto-categorizer` *(disabled: `ml-legacy`)* | `5006` | `https://budget.cloud.jacobmiller22.com` | Personal finance management and local bank statement importer (`actual-analytics-exporter` in `monitoring/` handles read-only Grafana SQLite exports on `:3085`). |
 | [`homeassistant/`](homeassistant/) | `homeassistant` | `8123` | `https://ha.cloud.jacobmiller22.com` | Home automation hub running in `network_mode: host` with WebSocket ingress. |
 | [`vaultwarden/`](vaultwarden/) | `vaultwarden`<br>`vw-backup` | `7277` (host)<br>`80` (container) | `https://vw.cloud.jacobmiller22.com` | Bitwarden-compatible password vault with SQLite `.backup` locking protection. |
 | [`nginx-proxy-manager/`](nginx-proxy-manager/) | `nginx-proxy-manager` | `80`, `443`, `81` | `http://bjorn:81` (Admin)<br>`*.cloud.jacobmiller22.com` | Central reverse proxy gateway, SSL/TLS Let's Encrypt termination, and preview wildcard router. |

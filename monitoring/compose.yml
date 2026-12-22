@@ -131,6 +131,7 @@ services:
       - GF_ANALYTICS_CHECK_FOR_UPDATES=false
       - GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES=false
       - GF_INSTALL_PLUGINS=frser-sqlite-datasource
+      - GF_SERVER_ENABLE_GZIP=true
       - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-https://example.com/webhook/placeholder}
     volumes:
       - grafana-data:/var/lib/grafana
@@ -147,13 +148,50 @@ services:
       resources:
         limits:
           cpus: '0.25'
-          memory: 120M
+          memory: 256M
         reservations:
-          memory: 60M
-    mem_limit: 120m
+          memory: 128M
+    mem_limit: 256m
     cpus: 0.25
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  actual-analytics-exporter:
+    logging: *default-logging
+    build:
+      context: ../actual/tools/analytics-exporter
+      dockerfile: Dockerfile
+    container_name: actual-analytics-exporter
+    restart: unless-stopped
+    environment:
+      - ACTUAL_SERVER_URL=${ACTUAL_SERVER_URL:-https://budget.cloud.jacobmiller22.com}
+      - ACTUAL_PASSWORD=${ACTUAL_PASSWORD:-}
+      - ACTUAL_SYNC_ID=${ACTUAL_SYNC_ID:-d87856b0-5fd1-4b3e-85bc-bf1e9244d4be}
+      - ACTUAL_E2E_PASSWORD=${ACTUAL_E2E_PASSWORD:-}
+      - EXPORT_CRON=${EXPORT_CRON:-*/15 * * * *}
+      - ANALYTICS_EXPORT_PATH=/app/export/db.sqlite
+      - PORT=3085
+    volumes:
+      - actual-analytics-data:/app/export
+    ports:
+      - "127.0.0.1:3085:3085"
+    networks:
+      - monitoring
+      - nginx-proxy-manager
+    deploy:
+      resources:
+        limits:
+          cpus: '0.25'
+          memory: 192M
+        reservations:
+          memory: 64M
+    mem_limit: 192m
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3085/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
       timeout: 5s
       retries: 3

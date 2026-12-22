@@ -36,6 +36,14 @@ scrape_configs:
           instance: 'bjorn'
           environment: 'production'
 
+  # 5. Read-Only Actual Budget Analytics Exporter
+  - job_name: 'actual-analytics-exporter'
+    static_configs:
+      - targets: ['actual-analytics-exporter:3085']
+        labels:
+          instance: 'bjorn'
+          environment: 'production'
+
   # 4. Outside-In Blackbox Probing
   - job_name: 'blackbox-http'
     metrics_path: /probe

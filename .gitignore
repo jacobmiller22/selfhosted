@@ -26,8 +26,15 @@ dist/
 # Environment files
 .env
 *.env
+.env.*
 !.env.example
 !.env.template
+
+# Local agent artifacts, auth states, and inspection captures
+.artifacts/
+**/storageState*.json
+tools/ui-inspector/.auth/
+tools/ui-inspector/.cache/
 
 # Python bytecode
 __pycache__/

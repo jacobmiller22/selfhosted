@@ -63,6 +63,7 @@ services:
       context: ./tools/auto-categorizer
       dockerfile: Dockerfile
     container_name: actual-auto-categorizer
+    profiles: ["ml-legacy"]
     environment:
       - ACTUAL_SERVER_URL=${ACTUAL_SERVER_URL:-https://budget.cloud.jacobmiller22.com}
       - ACTUAL_PASSWORD=${ACTUAL_PASSWORD}
@@ -74,7 +75,6 @@ services:
       - DRY_RUN=false
     volumes:
       - ./auto-categorizer-models:/app/src/models
-      - actual-analytics-data:/app/export
     ports:
       - "3080:3080"
     restart: "no"
@@ -90,5 +90,3 @@ networks:
 volumes:
   actual-data:
   actual-stage-data:
-  actual-analytics-data:
-    name: actual-analytics-data

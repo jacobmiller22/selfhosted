@@ -95,6 +95,17 @@ jobs:
           fi
           echo "✓ No unencrypted .env files found in git tree."
 
+      - name: Check for Committed Artifacts, Auth States, or SQLite Files
+        run: |
+          echo "Checking for committed .artifacts/, storageState, or runtime SQLite files..."
+          LEAK_FILES=$(git ls-files | grep -E "(^|/)\.artifacts/|storageState.*\.json$|\.(sqlite|db)$" | grep -vE "^actual/tools/auto-categorizer/" || true)
+          if [ -n "$LEAK_FILES" ]; then
+            echo "::error::Committed runtime artifacts or database files detected:"
+            echo "$LEAK_FILES"
+            exit 1
+          fi
+          echo "✓ No runtime artifacts, auth states, or SQLite files committed."
+
       - name: Check for Committed Private Keys
         run: |
           echo "Checking for committed private key files..."
@@ -205,7 +216,7 @@ jobs:
         if: steps.draft-check.outputs.skip != 'true'
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Run Transaction Importer Tests
         if: steps.draft-check.outputs.skip != 'true'
@@ -216,6 +227,18 @@ jobs:
           echo "Running transaction-importer parser tests..."
           npm test
           echo "✓ Transaction importer tests completed successfully."
+
+      - name: Run Analytics Exporter Build & Tests
+        if: steps.draft-check.outputs.skip != 'true'
+        working-directory: actual/tools/analytics-exporter
+        run: |
+          echo "Installing analytics-exporter dependencies..."
+          npm ci
+          echo "Compiling TypeScript analytics-exporter..."
+          npm run build
+          echo "Running analytics-exporter meta & read-only tests..."
+          npm test
+          echo "✓ Analytics exporter compiled and tested successfully."
 
       - name: Run Auto-Categorizer TypeScript Build
         if: steps.draft-check.outputs.skip != 'true'
