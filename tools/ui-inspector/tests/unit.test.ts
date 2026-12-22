@@ -37,10 +37,12 @@ function createSeededActualSqlite(
     exportAgeSeconds?: number;
     nowEpoch?: number;
     extraCheckingTxCents?: number;
+    includeFutureTx?: boolean;
   } = {}
 ): void {
   const db = new Database(dbPath);
-  const nowEpoch = options.nowEpoch ?? 1_750_000_000;
+  // Default nowEpoch = 2026-09-25T12:00:00Z so 202609* transactions are <= today
+  const nowEpoch = options.nowEpoch ?? Math.floor(Date.UTC(2026, 8, 25, 12, 0, 0) / 1000);
   db.exec(`
     CREATE TABLE accounts (
       id TEXT PRIMARY KEY,
@@ -90,6 +92,7 @@ function createSeededActualSqlite(
     INSERT INTO accounts (id, name, offbudget, closed, tombstone) VALUES
       ('acct-chk', '360 Checking [J]', 0, 0, 0),
       ('acct-cc', 'Savor Card [J]', 0, 0, 0),
+      ('acct-cd', 'Earmarked CD [Joint]', 1, 0, 0),
       ('acct-401k', '401(k) [P]', 1, 0, 0),
       ('acct-profile', 'Household Profile [Meta]', 1, 0, 0),
       ('acct-closed', 'Old Bank', 0, 1, 0);
@@ -117,11 +120,20 @@ function createSeededActualSqlite(
       ('tx-xfer-in', 'acct-cc', 20260910, 50000, NULL, 'tx-xfer-out', 0, 0, 0),
       -- Credit card expense (-$800.00) -> CC float = -$300.00
       ('tx-cc-spend', 'acct-cc', 20260912, -80000, 'cat-groc', NULL, 0, 0, 0),
+      -- Off-budget Earmarked CD (+$10,000.00, include_in_runway = 0!)
+      ('tx-cd', 'acct-cd', 20260901, 1000000, NULL, NULL, 0, 0, 0),
       -- Off-budget 401k balance (+$50,000.00)
       ('tx-401k', 'acct-401k', 20260901, 5000000, NULL, NULL, 0, 0, 0),
       -- Deleted tombstone tx (must be ignored)
       ('tx-del', 'acct-chk', 20260915, -999999, 'cat-groc', NULL, 0, 0, 1);
   `);
+
+  if (options.includeFutureTx) {
+    db.exec(
+      `INSERT INTO transactions (id, acct, date, amount, category, transferred_id, isParent, isChild, tombstone)
+       VALUES ('tx-future', 'acct-chk', 20261231, -50000, 'cat-groc', NULL, 0, 0, 0);`
+    );
+  }
 
   if (options.extraCheckingTxCents) {
     db.prepare(
@@ -160,20 +172,22 @@ function createSeededActualSqlite(
         exported_at_epoch INTEGER,
         source_tx_count INTEGER
       );
-      INSERT INTO meta_export_status VALUES ('${exportedUtc}', ${exportedEpoch}, 9);
+      INSERT INTO meta_export_status VALUES ('${exportedUtc}', ${exportedEpoch}, 10);
 
       CREATE TABLE meta_accounts (
         account_id TEXT PRIMARY KEY,
         is_classified INTEGER,
         asset_class TEXT,
         liquidity_tier TEXT,
-        tax_treatment TEXT
+        tax_treatment TEXT,
+        include_in_runway INTEGER DEFAULT 1
       );
       INSERT INTO meta_accounts VALUES
-        ('acct-chk', 1, 'cash', 'T0_instant', 'taxable_interest'),
-        ('acct-cc', 1, 'credit_card', 'L0_revolving_float', 'exempt'),
-        ('acct-401k', 0, NULL, NULL, NULL),
-        ('acct-profile', 1, 'meta', NULL, NULL);
+        ('acct-chk', 1, 'cash', 'T0_instant', 'taxable_interest', 1),
+        ('acct-cc', 1, 'credit_card', 'L0_revolving_float', 'exempt', 1),
+        ('acct-cd', 1, 'cd', 'T1_near_cash', 'taxable_interest', 0),
+        ('acct-401k', 0, NULL, NULL, NULL, 0),
+        ('acct-profile', 1, 'meta', NULL, NULL, 0);
 
       CREATE TABLE meta_validation_issues (
         entity_type TEXT,
@@ -323,11 +337,12 @@ describe("Actual account selection & 4-point reconciliation", () => {
   it("enforces camelCase split/transfer/rollover invariants and catches stale exports + unbalanced splits", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ui-insp-unit-"));
     try {
-      const nowEpoch = 1_750_000_000;
+      const nowEpoch = Math.floor(Date.UTC(2026, 8, 25, 12, 0, 0) / 1000);
       const crdtDb = path.join(tmp, "crdt.sqlite");
       const analyticsFreshDb = path.join(tmp, "analytics-fresh.sqlite");
       const analyticsStaleDb = path.join(tmp, "analytics-stale.sqlite");
       const unbalancedDb = path.join(tmp, "unbalanced.sqlite");
+      const futureTxDb = path.join(tmp, "future-tx.sqlite");
 
       createSeededActualSqlite(crdtDb, { withMeta: false, nowEpoch });
       createSeededActualSqlite(analyticsFreshDb, { withMeta: true, exportAgeSeconds: 120, nowEpoch });
@@ -338,23 +353,30 @@ describe("Actual account selection & 4-point reconciliation", () => {
         extraCheckingTxCents: -25000
       });
       createSeededActualSqlite(unbalancedDb, { unbalancedSplit: true, nowEpoch });
+      createSeededActualSqlite(futureTxDb, { includeFutureTx: true, nowEpoch });
 
       const crdtLedger = loadGroundTruthFromSqlite(crdtDb, "actual_crdt_api", nowEpoch);
       const freshAnalytics = loadGroundTruthFromSqlite(analyticsFreshDb, "analytics_sqlite", nowEpoch);
       const staleAnalytics = loadGroundTruthFromSqlite(analyticsStaleDb, "analytics_sqlite", nowEpoch);
       const badSplitLedger = loadGroundTruthFromSqlite(unbalancedDb, "actual_crdt_api", nowEpoch);
+      const futureLedger = loadGroundTruthFromSqlite(futureTxDb, "actual_crdt_api", nowEpoch);
+
+      // Clamped anchor date <= today (20260925) and future tx excluded from monthlyCashflow
+      assert.equal(futureLedger.exportStatus.fallbackLatestTxDate, 20260925);
+      assert.equal(futureLedger.monthlyCashflow["2026-12"], undefined);
 
       // Verify split parent excluded (no double-counting) & balanced
       assert.equal(crdtLedger.splitParity.isBalanced, true);
       assert.equal(badSplitLedger.splitParity.isBalanced, false);
 
-      // Checking = +6000 - 150 (aug groc) - 100 - 50 + 20 - 500 = $5,220.00 (522000)
-      // CC = +500 - 800 = -$300.00 (-30000)
-      // On-budget = $4,920.00 (492000); Off-budget = $50,000.00 (5000000); Net worth = $54,920.00 (5492000)
+      // Checking = $5,220.00 (522000), CC = -$300.00 (-30000), On-budget = $4,920.00 (492000)
+      // Off-budget = $10,000 CD + $50,000 401k = $60,000.00 (6000000); Net worth = $64,920.00 (6492000)
+      // Deployable Liquid Cash MUST EXCLUDE the $10,000 Earmarked CD (include_in_runway = 0) -> $4,920.00!
       assert.equal(crdtLedger.onBudgetTotalCents, 492000);
-      assert.equal(crdtLedger.offBudgetTotalCents, 5000000);
-      assert.equal(crdtLedger.netWorthCents, 5492000);
+      assert.equal(crdtLedger.offBudgetTotalCents, 6000000);
+      assert.equal(crdtLedger.netWorthCents, 6492000);
       assert.equal(crdtLedger.liquidCashCents, 492000);
+      assert.equal(freshAnalytics.liquidCashCents, 492000);
       assert.equal(crdtLedger.creditCardFloatCents, -30000);
 
       // September cashflow: Income = $6,000, Spend = $100 + $50 - $20 (refund!) + $800 (CC) = $930 (transfers excluded!)
@@ -384,9 +406,14 @@ describe("Actual account selection & 4-point reconciliation", () => {
         actualServerUrl: "https://budget.cloud.jacobmiller22.com",
         sidebarPng: "actual/00-sidebar-accounts.png",
         onBudgetTotalCents: 492000,
-        offBudgetTotalCents: 5000000,
+        offBudgetTotalCents: 6000000,
         closedTotalCents: 0,
-        accounts: [],
+        accounts: [
+          { id: "acct-chk", name: "360 Checking [J]", group: "onbudget", balanceText: "$5,220.00", balanceCents: 522000, ownerTag: "j", hasBankSyncBadge: true },
+          { id: "acct-cc", name: "Savor Card [J]", group: "onbudget", balanceText: "-$300.00", balanceCents: -30000, ownerTag: "j", hasBankSyncBadge: true },
+          { id: "acct-cd", name: "Earmarked CD [Joint]", group: "offbudget", balanceText: "$10,000.00", balanceCents: 1000000, ownerTag: "joint", hasBankSyncBadge: false },
+          { id: "acct-401k", name: "401(k) [P]", group: "offbudget", balanceText: "$50,000.00", balanceCents: 5000000, ownerTag: "p", hasBankSyncBadge: false }
+        ],
         budgetMonths: [
           {
             month: "2026-09",
@@ -450,16 +477,16 @@ describe("Actual account selection & 4-point reconciliation", () => {
                 title: "Total Net Worth (Full Balance Sheet)",
                 type: "stat",
                 rawSqlTargets: [],
-                domText: "$54,920.00",
-                primaryNumericValue: 54920,
-                primaryDisplayText: "$54,920.00",
+                domText: "$64,920.00",
+                primaryNumericValue: 64920,
+                primaryDisplayText: "$64,920.00",
                 frames: [],
                 pngPath: "grafana/actual-budget-analytics/panels/panel-106.png",
                 defects: []
               },
               {
                 id: 102,
-                title: "Liquid Cash in Hand (Deployable Reserves)",
+                title: "Deployable Liquid Cash (Runway Reserves)",
                 type: "stat",
                 rawSqlTargets: [],
                 domText: "$4,920.00",

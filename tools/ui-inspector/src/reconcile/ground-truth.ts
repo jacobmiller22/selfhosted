@@ -42,21 +42,31 @@ function intMonthToString(monthInt: number): string {
   return s;
 }
 
+function epochToTodayIntDate(epochSec: number): number {
+  const d = new Date(epochSec * 1000);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  return Number(`${yyyy}${mm}${dd}`);
+}
+
 export function loadGroundTruthFromSqlite(
   sqlitePath: string,
   source: "actual_crdt_api" | "analytics_sqlite",
   nowEpochSec: number = Math.floor(Date.now() / 1000)
 ): GroundTruthLedger {
   const db = new Database(sqlitePath, { readonly: true, fileMustExist: true });
+  const todayIntDate = epochToTodayIntDate(nowEpochSec);
   try {
     // 1. Export Freshness (canonical columns: exported_at_utc, exported_at_epoch, source_tx_count)
+    // Clamp anchor date <= today so future-dated scheduled txs cannot skew rolling windows
     const fallbackRow = db
       .prepare(
-        `SELECT MAX(date) AS max_date, COUNT(*) AS tx_count
+        `SELECT MIN(MAX(date), ?) AS max_date, COUNT(*) AS tx_count
          FROM transactions
          WHERE tombstone = 0 AND (isParent IS NULL OR isParent = 0)`
       )
-      .get() as { max_date: number | null; tx_count: number };
+      .get(todayIntDate) as { max_date: number | null; tx_count: number };
 
     let exportStatus: ExportStatusInfo = {
       metaSchemaPresent: false,
@@ -135,7 +145,13 @@ export function loadGroundTruthFromSqlite(
 
     const metaAccountMap = new Map<
       string,
-      { is_classified?: number; asset_class?: string; liquidity_tier?: string; tax_status?: string }
+      {
+        is_classified?: number;
+        asset_class?: string;
+        liquidity_tier?: string;
+        tax_status?: string;
+        include_in_runway?: number;
+      }
     >();
     if (hasMetaAccounts) {
       const maCols = getTableColumns(db, "meta_accounts");
@@ -155,7 +171,9 @@ export function loadGroundTruthFromSqlite(
               ? r.tax_treatment
               : typeof r.tax_status === "string"
                 ? r.tax_status
-                : undefined
+                : undefined,
+          include_in_runway:
+            typeof r.include_in_runway === "number" ? r.include_in_runway : undefined
         });
       }
     }
@@ -202,7 +220,8 @@ export function loadGroundTruthFromSqlite(
         isClassified,
         assetClass: meta?.asset_class ?? null,
         liquidityTier: meta?.liquidity_tier ?? null,
-        taxStatus: meta?.tax_status ?? null
+        taxStatus: meta?.tax_status ?? null,
+        includeInRunway: meta?.include_in_runway !== 0
       };
     });
 
@@ -216,10 +235,14 @@ export function loadGroundTruthFromSqlite(
       .reduce((acc, a) => acc + a.balanceCents, 0);
 
     // Liquid Cash & Credit Card Float
+    // Strictly align with Page 01 #102: T0_instant + T1_near_cash + L0_revolving_float where include_in_runway = 1
     let liquidCashCents = 0;
     let creditCardFloatCents = 0;
     if (hasMetaAccounts && openAccounts.some((a) => Boolean(a.liquidityTier))) {
       for (const a of openAccounts) {
+        const meta = metaAccountMap.get(a.id);
+        const includeInRunway = meta?.include_in_runway !== 0;
+        if (!includeInRunway) continue;
         if (a.liquidityTier === "T0_instant" || a.liquidityTier === "T1_near_cash") {
           liquidCashCents += a.balanceCents;
         } else if (a.liquidityTier === "L0_revolving_float") {
@@ -240,7 +263,7 @@ export function loadGroundTruthFromSqlite(
         .reduce((acc, a) => acc + a.balanceCents, 0);
     }
 
-    // 4. Monthly Cashflow (Income vs Operating Spend; exclude transfers via transferred_id)
+    // 4. Monthly Cashflow (Income vs Operating Spend; exclude transfers via transferred_id, clamp <= today)
     const txMonthly = db
       .prepare(
         `SELECT
@@ -255,9 +278,10 @@ export function loadGroundTruthFromSqlite(
            AND a.offbudget = 0
            AND (t.isParent IS NULL OR t.isParent = 0)
            AND (t.transferred_id IS NULL OR t.transferred_id = '')
-           AND t.date IS NOT NULL`
+           AND t.date IS NOT NULL
+           AND t.date <= ?`
       )
-      .all() as Array<{ date: number; amount: number; is_income: number }>;
+      .all(todayIntDate) as Array<{ date: number; amount: number; is_income: number }>;
 
     const monthlyCashflow: GroundTruthLedger["monthlyCashflow"] = {};
     for (const row of txMonthly) {

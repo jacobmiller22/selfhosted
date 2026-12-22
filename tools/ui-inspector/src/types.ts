@@ -217,6 +217,7 @@ export interface AccountTruthRow {
   assetClass?: string | null;
   liquidityTier?: string | null;
   taxStatus?: string | null;
+  includeInRunway?: boolean;
 }
 
 export interface CategoryMonthTruthRow {

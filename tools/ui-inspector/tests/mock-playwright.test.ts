@@ -92,7 +92,7 @@ function startMockGrafanaServer(): Promise<{ server: http.Server; baseUrl: strin
                 {
                   id: 102,
                   type: "stat",
-                  title: "Liquid Cash in Hand (Deployable Reserves)",
+                  title: "Deployable Liquid Cash (Runway Reserves)",
                   targets: [{ refId: "A", rawQueryText: "SELECT 4920 AS liquid_cash" }]
                 },
                 {
@@ -183,7 +183,7 @@ function startMockGrafanaServer(): Promise<{ server: http.Server; baseUrl: strin
                     <div data-testid="data-testid stat-value">$53,000.00</div>
                   </section>
                   <section data-panelid="102" style="border:1px solid #ccc; padding:16px; width:400px;">
-                    <h3>Liquid Cash in Hand (Deployable Reserves)</h3>
+                    <h3>Deployable Liquid Cash (Runway Reserves)</h3>
                     <div data-testid="data-testid stat-value">$4,920.00</div>
                   </section>
                 </div>
@@ -291,9 +291,23 @@ function startMockActualServer(): Promise<{ server: http.Server; baseUrl: string
       if (url.pathname === "/account/login" && req.method === "POST") {
         res.writeHead(302, {
           "Set-Cookie": "actual_auth=1; Path=/",
-          Location: "/budget"
+          Location: "/picker"
         });
         res.end();
+        return;
+      }
+
+      if (url.pathname === "/picker") {
+        res.writeHead(200, { "Content-Type": "text/html" });
+        res.end(`
+          <html><body style="font-family:sans-serif; padding:24px;">
+            <div onclick="location.href='/budget'" style="display:flex; justify-content:space-between; width:360px; border:1px solid #ccc; padding:12px; cursor:pointer;">
+              <span>Household Budget</span>
+              <button aria-label="Menu" onclick="event.stopPropagation()">...</button>
+            </div>
+            <button>Create new file</button>
+          </body></html>
+        `);
         return;
       }
 
