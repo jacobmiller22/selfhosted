@@ -173,6 +173,8 @@ jobs:
       - name: Run Python Unit Tests
         if: steps.draft-check.outputs.skip != 'true'
         run: |
+          echo "Checking Grafana Financial Intelligence dashboard generator drift..."
+          python3 tools/grafana_finance/generate.py --check
           echo "Running Python test suite..."
           python -m unittest discover -s tests -p "test_*.py" -v
           echo "✓ Python test suite completed successfully."
@@ -239,6 +241,18 @@ jobs:
           echo "Running analytics-exporter meta & read-only tests..."
           npm test
           echo "✓ Analytics exporter compiled and tested successfully."
+
+      - name: Run UI Inspector Build & Unit Tests
+        if: steps.draft-check.outputs.skip != 'true'
+        working-directory: tools/ui-inspector
+        run: |
+          echo "Installing ui-inspector dependencies..."
+          npm ci
+          echo "Compiling TypeScript ui-inspector..."
+          npm run build
+          echo "Running ui-inspector unit tests..."
+          npm run test:unit
+          echo "✓ UI inspector compiled and unit-tested successfully."
 
       - name: Run Auto-Categorizer TypeScript Build
         if: steps.draft-check.outputs.skip != 'true'

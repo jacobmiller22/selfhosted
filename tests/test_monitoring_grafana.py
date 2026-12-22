@@ -356,202 +356,175 @@ class TestGrafanaDashboards(unittest.TestCase):
             self.assertIn("What should I do if this is red?", desc)
 
 
-class TestActualBudgetAnalyticsDashboard(unittest.TestCase):
+class TestFinancialIntelligenceDashboardSuite(unittest.TestCase):
+    EXPECTED_PAGES = {
+        "01-executive-overview.json": "fin-01-overview",
+        "02-cashflow-budgeting.json": "fin-02-cashflow",
+        "03-assets-liquidity-tax.json": "fin-03-assets",
+        "04-debt-liabilities.json": "fin-04-debt",
+        "05-stress-test-fire.json": "fin-05-stress-fire",
+    }
+
     @classmethod
     def setUpClass(cls):
-        cls.dashboard_file = next(DASHBOARDS_JSON_DIR.rglob("actual-budget-analytics.json"))
-        cls.assertTrue(cls.dashboard_file.exists(), f"{cls.dashboard_file} must exist")
-        with open(cls.dashboard_file, "r", encoding="utf-8") as f:
-            cls.data = json.load(f)
+        cls.fin_dir = DASHBOARDS_JSON_DIR / "financial-intelligence"
+        cls.assertTrue(cls.fin_dir.exists(), f"{cls.fin_dir} must exist")
+        cls.dashboards = {}
+        for filename in cls.EXPECTED_PAGES:
+            path = cls.fin_dir / filename
+            cls.assertTrue(path.exists(), f"Missing Financial Intelligence page: {path}")
+            with open(path, "r", encoding="utf-8") as f:
+                cls.dashboards[filename] = json.load(f)
 
-    def test_dashboard_metadata(self):
-        self.assertEqual(self.data.get("uid"), "actual-budget-analytics")
-        self.assertEqual(self.data.get("title"), "Actual Budget Analytics & Advanced Financial Intelligence")
-        self.assertIn("sqlite", self.data.get("tags", []))
-        self.assertIn("budget", self.data.get("tags", []))
+    def test_legacy_monolithic_dashboard_and_generator_retired(self):
+        legacy_json = self.fin_dir / "actual-budget-analytics.json"
+        legacy_gen = REPO_ROOT / "tools" / "generate_actual_budget_dashboard.py"
+        self.assertFalse(legacy_json.exists(), f"Legacy monolith must be retired: {legacy_json}")
+        self.assertFalse(legacy_gen.exists(), f"Legacy generator must be retired: {legacy_gen}")
 
-    def test_all_six_sections_present(self):
-        row_titles = [p.get("title") for p in self.data.get("panels", []) if p.get("type") == "row"]
-        self.assertEqual(len(row_titles), 6, f"Expected 6 section rows, found: {row_titles}")
-        expected_sections = [
-            "Executive Financial Health",
-            "Cash Flow Dynamics",
-            "Statistical Anomaly",
-            "Merchant & Payee Intelligence",
-            "Predictive Forecasting",
-            "Hierarchical Category Decomposition"
-        ]
-        for expected in expected_sections:
+    def test_generator_drift_check_passes(self):
+        res = subprocess.run(
+            ["python3", str(REPO_ROOT / "tools" / "grafana_finance" / "generate.py"), "--check"],
+            cwd=str(REPO_ROOT),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        self.assertEqual(
+            res.returncode,
+            0,
+            f"generate.py --check failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}",
+        )
+
+    def test_suite_metadata_links_panel_caps_and_refresh(self):
+        for filename, expected_uid in self.EXPECTED_PAGES.items():
+            d = self.dashboards[filename]
+            self.assertEqual(d.get("uid"), expected_uid, f"Unexpected UID in {filename}")
+            self.assertIn("fin-intel", d.get("tags", []), f"{filename} missing 'fin-intel' tag")
+            self.assertIn("sqlite", d.get("tags", []), f"{filename} missing 'sqlite' tag")
+            self.assertEqual(d.get("refresh"), "", f"{filename} should disable aggressive background auto-refresh")
+
+            links = d.get("links", [])
             self.assertTrue(
-                any(expected.lower() in r.lower() for r in row_titles),
-                f"Missing expected section: {expected} in {row_titles}"
+                any(l.get("type") == "dashboards" and "fin-intel" in l.get("tags", []) for l in links),
+                f"{filename} missing shared 'fin-intel' top navigation link",
             )
 
-    def test_plain_english_descriptions_on_all_visual_panels(self):
-        panels = self.data.get("panels", [])
-        visual_panels = [p for p in panels if p.get("type") not in ("row", "text")]
-        self.assertTrue(len(visual_panels) >= 12, f"Expected at least 12 visual panels, found {len(visual_panels)}")
-        for p in visual_panels:
-            desc = p.get("description", "")
-            self.assertTrue(len(desc) > 20, f"Panel '{p.get('title')}' is missing a detailed description")
-            self.assertIn("Plain English", desc, f"Panel '{p.get('title')}' must contain 'Plain English' in tooltip")
+            panels = d.get("panels", [])
+            self.assertTrue(
+                8 <= len(panels) <= 12,
+                f"{filename} must have 8-12 panels for RAM/UX budget, found {len(panels)}",
+            )
 
-    def test_markdown_guidance_cards_present(self):
-        text_panels = [p for p in self.data.get("panels", []) if p.get("type") == "text"]
-        self.assertEqual(len(text_panels), 6, f"Expected 6 guidance markdown panels (1 per section), found {len(text_panels)}")
-        for tp in text_panels:
-            content = tp.get("options", {}).get("content", "")
-            self.assertIn("How to Read", content, f"Guidance panel '{tp.get('title')}' should explain how to read the metrics")
+            for p in panels:
+                desc = p.get("description", "")
+                self.assertTrue(len(desc) >= 20, f"{filename} panel '{p.get('title')}' missing concise tooltip")
+                targets = p.get("targets", [])
+                self.assertTrue(len(targets) >= 1, f"{filename} panel '{p.get('title')}' missing SQL target")
+                for t in targets:
+                    self.assertIn("rawQueryText", t)
+                    self.assertIn("queryText", t)
+                    self.assertEqual(t["rawQueryText"], t["queryText"])
+                    if p.get("type") == "timeseries":
+                        self.assertIn("timeColumns", t)
+                        self.assertIn("time", t["timeColumns"])
+                        self.assertIn("AS time", t["rawQueryText"])
+                if p.get("type") in ("piechart", "bargauge"):
+                    self.assertTrue(
+                        p.get("options", {}).get("reduceOptions", {}).get("values"),
+                        f"{filename} panel '{p.get('title')}' must set reduceOptions.values = true",
+                    )
+                if p.get("type") == "gauge":
+                    self.assertEqual(
+                        p.get("fieldConfig", {}).get("defaults", {}).get("unit"),
+                        "suffix: mo",
+                        f"{filename} gauge '{p.get('title')}' must use 'suffix: mo'",
+                    )
 
-    def test_templating_variables(self):
-        templating = self.data.get("templating", {}).get("list", [])
-        var_names = [v.get("name") for v in templating]
-        self.assertIn("account", var_names, "Dashboard must have 'account' template variable")
-        self.assertIn("category_group", var_names, "Dashboard must have 'category_group' template variable")
+    def test_all_template_variables_are_wired_into_sql(self):
+        for filename, d in self.dashboards.items():
+            variables = d.get("templating", {}).get("list", [])
+            self.assertTrue(len(variables) >= 2, f"{filename} must define interactive template variables")
+            all_sql = "\n".join(
+                t.get("rawQueryText", "")
+                for p in d.get("panels", [])
+                for t in p.get("targets", [])
+            )
+            for v in variables:
+                vname = v.get("name")
+                self.assertTrue(
+                    f"${vname}" in all_sql or f"${{{vname}}}" in all_sql,
+                    f"{filename} declares unused template variable '${vname}'",
+                )
 
-    def test_sqlite_target_schema_compatibility(self):
-        panels = self.data.get("panels", [])
-        visual_panels = [p for p in panels if p.get("type") not in ("row", "text")]
-        checked = 0
-        for p in visual_panels:
-            targets = p.get("targets", [])
-            self.assertTrue(len(targets) > 0, f"Panel '{p.get('title')}' must have at least one target")
-            for t in targets:
-                self.assertIn("rawQueryText", t, f"Panel '{p.get('title')}' missing rawQueryText required by frser-sqlite-datasource")
-                self.assertIn("queryText", t, f"Panel '{p.get('title')}' missing queryText required by frser-sqlite-datasource")
-                self.assertTrue(len(t["rawQueryText"]) > 0, f"Panel '{p.get('title')}' rawQueryText cannot be empty")
-                self.assertEqual(t["rawQueryText"], t["queryText"])
-                checked += 1
-        self.assertTrue(checked >= 15, f"Expected at least 15 queries checked, got {checked}")
+    def test_no_hardcoded_fake_scorecards_or_private_paths(self):
+        for filename, d in self.dashboards.items():
+            blob = json.dumps(d)
+            for forbidden in ("Solvent (No Deficit)", "Surplus in 7 categories", "/Users/", "Front-loaded by mortgage"):
+                self.assertNotIn(forbidden, blob, f"{filename} contains forbidden literal '{forbidden}'")
 
-    def test_timeseries_panel_configuration(self):
-        panels = {p.get("id"): p for p in self.data.get("panels", [])}
-        panel_202 = panels.get(202)
-        self.assertIsNotNone(panel_202, "Panel 202 must exist")
-        self.assertEqual(panel_202.get("type"), "timeseries")
-        targets = panel_202.get("targets", [])
-        self.assertTrue(len(targets) > 0)
-        target = targets[0]
-        self.assertIn("timeColumns", target, "Timeseries panel must define timeColumns for frser-sqlite-datasource")
-        self.assertIn("time", target["timeColumns"], "timeColumns must contain 'time'")
-        self.assertIn("AS time", target["rawQueryText"], "Query must alias timestamp column as 'time'")
-
-    def test_multi_row_panel_reduce_options(self):
-        panels = {p.get("id"): p for p in self.data.get("panels", [])}
-        panel_105 = panels.get(105)
-        self.assertIsNotNone(panel_105, "Panel 105 (piechart) must exist")
-        self.assertEqual(panel_105.get("type"), "piechart")
-        self.assertTrue(panel_105.get("options", {}).get("reduceOptions", {}).get("values"),
-                        "Panel 105 piechart must have reduceOptions.values = true to render multi-row slices")
-
-        panel_107 = panels.get(107)
-        self.assertIsNotNone(panel_107, "Panel 107 (Asset Allocation piechart) must exist")
-        self.assertEqual(panel_107.get("type"), "piechart")
-        self.assertTrue(panel_107.get("options", {}).get("reduceOptions", {}).get("values"),
-                        "Panel 107 piechart must have reduceOptions.values = true to render asset class slices")
-
-        panel_303 = panels.get(303)
-        self.assertIsNotNone(panel_303, "Panel 303 (bargauge) must exist")
-        self.assertEqual(panel_303.get("type"), "bargauge")
-        self.assertTrue(panel_303.get("options", {}).get("reduceOptions", {}).get("values"),
-                        "Panel 303 bargauge must have reduceOptions.values = true to render category bars")
-
-        panel_103 = panels.get(103)
-        self.assertIsNotNone(panel_103, "Panel 103 (runway gauge) must exist")
-        self.assertEqual(panel_103.get("type"), "gauge")
-        unit_103 = panel_103.get("fieldConfig", {}).get("defaults", {}).get("unit")
-        self.assertEqual(unit_103, "suffix: mo",
-                         f"Panel 103 unit must be 'suffix: mo' to avoid Grafana interpreting 'm' as minutes, got '{unit_103}'")
-
-    def test_sqlite_queries_execute_cleanly(self):
+    def test_all_sqlite_queries_execute_cleanly_against_enriched_fixture(self):
         import sqlite3
+        import sys
+
+        sys.path.insert(0, str(REPO_ROOT / "tests"))
+        import test_financial_audit_extractor as fin_fixture  # noqa: E402
+
         con = sqlite3.connect(":memory:")
+        fin_fixture._seed_raw_actual_schema(con)
+        fin_fixture._seed_enriched_views_and_meta(con, exported_epoch=1766400000)
         cur = con.cursor()
 
-        # Seed mock schema matching Actual Budget db.sqlite
-        cur.executescript("""
-            CREATE TABLE accounts (
-                id TEXT PRIMARY KEY,
-                name TEXT,
-                closed INTEGER DEFAULT 0,
-                offbudget INTEGER DEFAULT 0,
-                tombstone INTEGER DEFAULT 0
-            );
-            CREATE TABLE category_groups (
-                id TEXT PRIMARY KEY,
-                name TEXT,
-                is_income INTEGER DEFAULT 0,
-                tombstone INTEGER DEFAULT 0
-            );
-            CREATE TABLE categories (
-                id TEXT PRIMARY KEY,
-                name TEXT,
-                cat_group TEXT,
-                is_income INTEGER DEFAULT 0,
-                tombstone INTEGER DEFAULT 0
-            );
-            CREATE TABLE payees (
-                id TEXT PRIMARY KEY,
-                name TEXT,
-                transfer_acct TEXT,
-                tombstone INTEGER DEFAULT 0
-            );
-            CREATE TABLE transactions (
-                id TEXT PRIMARY KEY,
-                isParent INTEGER DEFAULT 0,
-                isChild INTEGER DEFAULT 0,
-                date INTEGER,
-                amount INTEGER,
-                acct TEXT,
-                category TEXT,
-                description TEXT,
-                imported_description TEXT,
-                transferred_id TEXT,
-                tombstone INTEGER DEFAULT 0
-            );
-            CREATE TABLE zero_budgets (
-                id TEXT,
-                month INTEGER,
-                category TEXT,
-                amount INTEGER
-            );
+        # Substitute every template variable with realistic values across all 5 dashboards
+        var_subs = {
+            "$owner": "all",
+            "$tax_haircut_pct": "20",
+            "$lookback_days": "90",
+            "$spend_tier": "all",
+            "$category_group": "__ALL__",
+            "$liquidity_tier": "all",
+            "$tax_treatment": "all",
+            "$invest_hurdle_apr": "7.0",
+            "$extra_monthly_payment": "500",
+            "$job_loss_mode": "both_stop",
+            "$burn_mode": "austerity_cobra",
+            "$equity_drawdown_pct": "-30",
+            "$realestate_drawdown_pct": "-15",
+            "$sector_shock": "tech_crash",
+            "$real_return_pct": "7",
+            "$swr_pct": "4.0",
+        }
 
-            INSERT INTO accounts (id, name, closed, offbudget, tombstone) VALUES
-                ('acc1', '360 Checking', 0, 0, 0),
-                ('acc2', '360 Savings', 0, 0, 0);
-            INSERT INTO category_groups (id, name, is_income, tombstone) VALUES
-                ('cg1', 'Expected', 0, 0),
-                ('cg2', 'Fun', 0, 0),
-                ('cg3', 'Income', 1, 0);
-            INSERT INTO categories (id, name, cat_group, is_income, tombstone) VALUES
-                ('c1', 'Groceries', 'cg1', 0, 0),
-                ('c2', 'Dining Out', 'cg2', 0, 0),
-                ('c3', 'Paycheck', 'cg3', 1, 0);
-            INSERT INTO payees (id, name, tombstone) VALUES
-                ('p1', 'Trader Joe', 0),
-                ('p2', 'Netflix', 0);
-            INSERT INTO zero_budgets (id, month, category, amount) VALUES
-                ('zb1', 202609, 'c1', 50000),
-                ('zb2', 202609, 'c2', 30000);
-            INSERT INTO transactions (id, date, amount, acct, category, description, imported_description, tombstone) VALUES
-                ('t1', 20260905, -7500, 'acc1', 'c1', 'p1', 'Trader Joe', 0),
-                ('t2', 20260910, -1500, 'acc1', 'c2', 'p2', 'Netflix', 0),
-                ('t3', 20260915, 300000, 'acc1', 'c3', NULL, 'Employer', 0);
-        """)
-
-        panels = self.data.get("panels", [])
         executed_queries = 0
-        for p in panels:
-            for target in p.get("targets", []):
-                raw_sql = target.get("rawQueryText") or target.get("rawSql")
-                if raw_sql:
+        for filename, d in self.dashboards.items():
+            for v in d.get("templating", {}).get("list", []):
+                if v.get("type") == "query" and v.get("query"):
+                    cur.execute(v["query"])
+                    executed_queries += 1
+
+            for p in d.get("panels", []):
+                for target in p.get("targets", []):
+                    raw_sql = target.get("rawQueryText") or target.get("rawSql")
+                    sql = raw_sql
+                    for k, val in var_subs.items():
+                        sql = sql.replace(k, val)
                     try:
-                        cur.execute(raw_sql)
+                        rows = cur.execute(sql).fetchall()
                         executed_queries += 1
                     except Exception as e:
-                        self.fail(f"Query in panel '{p.get('title')}' failed with error: {e}\nSQL:\n{raw_sql}")
+                        self.fail(
+                            f"Query in {filename} panel {p.get('id')} ('{p.get('title')}') failed: {e}\nSQL:\n{sql}"
+                        )
+                    # Verify key Page 01 balance sheet accuracy (split parent NOT double-counted)
+                    if filename == "01-executive-overview.json" and p.get("id") == 106:
+                        self.assertAlmostEqual(rows[0][0], 412500.0, places=2)
+                    if filename == "01-executive-overview.json" and p.get("id") == 107:
+                        self.assertAlmostEqual(rows[0][0], 367500.0, places=2)
+                    if filename == "01-executive-overview.json" and p.get("id") == 102:
+                        self.assertAlmostEqual(rows[0][0], 47500.0, places=2)
 
-        self.assertTrue(executed_queries >= 12, f"Expected at least 12 SQL queries executed, got {executed_queries}")
+        self.assertGreaterEqual(executed_queries, 45, f"Expected >= 45 queries executed across 5 pages, got {executed_queries}")
+        con.close()
 
 
 class TestBTCUpDownDashboards(unittest.TestCase):

@@ -1,0 +1,895 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "grafana",
+          "uid": "-- Grafana --"
+        },
+        "enable": true,
+        "hide": true,
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "Executive cockpit: snapshot freshness, dual Net Worth (Total vs After-Tax Financial), deployable liquidity, savings velocity, live scorecard, and 7-rung FOO capital allocation.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "dashboard",
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [
+        "fin-intel"
+      ],
+      "targetBlank": false,
+      "title": "Financial Intelligence",
+      "tooltip": "Navigate across all 5 Financial Intelligence dashboards",
+      "type": "dashboards"
+    }
+  ],
+  "liveNow": false,
+  "panels": [
+    {
+      "id": 101,
+      "title": "Data Freshness & Metadata Health",
+      "description": "Verifies analytics.sqlite freshness, open-account finance-meta coverage, split parity, and household profile configuration.",
+      "type": "table",
+      "gridPos": {
+        "h": 3,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "SELECT\n  es.exported_at_utc AS \"Exported (UTC)\",\n  ROUND(MAX(0.0, (CAST(strftime('%s', 'now') AS REAL) - es.exported_at_epoch) / 3600.0), 1) AS \"Age (hrs)\",\n  es.source_tx_count AS \"Transactions\",\n  es.classified_open_account_count || ' / ' || es.open_account_count AS \"Classified Accts\",\n  es.classification_coverage_pct AS \"Coverage (%)\",\n  es.validation_error_count AS \"Errors\",\n  es.validation_warning_count AS \"Warnings\",\n  CASE WHEN hp.is_configured = 1 THEN 'Configured' ELSE 'Defaults' END AS \"Household Profile\",\n  CASE\n    WHEN (CAST(strftime('%s', 'now') AS REAL) - es.exported_at_epoch) > 86400 THEN '🔴 STALE (>24h)'\n    WHEN es.validation_error_count > 0 THEN '🔴 META ERRORS'\n    WHEN es.classification_coverage_pct < 100.0 OR hp.is_configured = 0 THEN '🟡 CHECK META'\n    ELSE '🟢 HEALTHY'\n  END AS \"Pipeline Status\"\nFROM meta_export_status es\nCROSS JOIN meta_household_profile hp\nWHERE es.id = 1",
+          "rawQueryText": "SELECT\n  es.exported_at_utc AS \"Exported (UTC)\",\n  ROUND(MAX(0.0, (CAST(strftime('%s', 'now') AS REAL) - es.exported_at_epoch) / 3600.0), 1) AS \"Age (hrs)\",\n  es.source_tx_count AS \"Transactions\",\n  es.classified_open_account_count || ' / ' || es.open_account_count AS \"Classified Accts\",\n  es.classification_coverage_pct AS \"Coverage (%)\",\n  es.validation_error_count AS \"Errors\",\n  es.validation_warning_count AS \"Warnings\",\n  CASE WHEN hp.is_configured = 1 THEN 'Configured' ELSE 'Defaults' END AS \"Household Profile\",\n  CASE\n    WHEN (CAST(strftime('%s', 'now') AS REAL) - es.exported_at_epoch) > 86400 THEN '🔴 STALE (>24h)'\n    WHEN es.validation_error_count > 0 THEN '🔴 META ERRORS'\n    WHEN es.classification_coverage_pct < 100.0 OR hp.is_configured = 0 THEN '🟡 CHECK META'\n    ELSE '🟢 HEALTHY'\n  END AS \"Pipeline Status\"\nFROM meta_export_status es\nCROSS JOIN meta_household_profile hp\nWHERE es.id = 1",
+          "queryText": "SELECT\n  es.exported_at_utc AS \"Exported (UTC)\",\n  ROUND(MAX(0.0, (CAST(strftime('%s', 'now') AS REAL) - es.exported_at_epoch) / 3600.0), 1) AS \"Age (hrs)\",\n  es.source_tx_count AS \"Transactions\",\n  es.classified_open_account_count || ' / ' || es.open_account_count AS \"Classified Accts\",\n  es.classification_coverage_pct AS \"Coverage (%)\",\n  es.validation_error_count AS \"Errors\",\n  es.validation_warning_count AS \"Warnings\",\n  CASE WHEN hp.is_configured = 1 THEN 'Configured' ELSE 'Defaults' END AS \"Household Profile\",\n  CASE\n    WHEN (CAST(strftime('%s', 'now') AS REAL) - es.exported_at_epoch) > 86400 THEN '🔴 STALE (>24h)'\n    WHEN es.validation_error_count > 0 THEN '🔴 META ERRORS'\n    WHEN es.classification_coverage_pct < 100.0 OR hp.is_configured = 0 THEN '🟡 CHECK META'\n    ELSE '🟢 HEALTHY'\n  END AS \"Pipeline Status\"\nFROM meta_export_status es\nCROSS JOIN meta_household_profile hp\nWHERE es.id = 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Coverage (%)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Pipeline Status"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "center"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 106,
+      "title": "Total Net Worth (Full Balance Sheet)",
+      "description": "Gross balance-sheet net worth across all open asset and liability accounts (split-safe ledger sum).",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 3
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "SELECT\n  ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS \"Total Net Worth\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))",
+          "rawQueryText": "SELECT\n  ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS \"Total Net Worth\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))",
+          "queryText": "SELECT\n  ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS \"Total Net Worth\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 100000
+              },
+              {
+                "color": "green",
+                "value": 250000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 107,
+      "title": "After-Tax Financial Net Worth (Excl. Vehicles)",
+      "description": "Spendable financial net worth excluding depreciating vehicles and applying the selected Pre-Tax Haircut % to pre-tax deferred retirement accounts.",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 3
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "SELECT\n  ROUND(\n    COALESCE(SUM(\n      CASE\n        WHEN v.tax_treatment = 'pre_tax_deferred'\n          THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0))\n        ELSE v.balance_usd\n      END\n    ), 0.0),\n    2\n  ) AS \"After-Tax Financial Net Worth\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.asset_class != 'vehicle'\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))",
+          "rawQueryText": "SELECT\n  ROUND(\n    COALESCE(SUM(\n      CASE\n        WHEN v.tax_treatment = 'pre_tax_deferred'\n          THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0))\n        ELSE v.balance_usd\n      END\n    ), 0.0),\n    2\n  ) AS \"After-Tax Financial Net Worth\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.asset_class != 'vehicle'\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))",
+          "queryText": "SELECT\n  ROUND(\n    COALESCE(SUM(\n      CASE\n        WHEN v.tax_treatment = 'pre_tax_deferred'\n          THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0))\n        ELSE v.balance_usd\n      END\n    ), 0.0),\n    2\n  ) AS \"After-Tax Financial Net Worth\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.asset_class != 'vehicle'\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 100000
+              },
+              {
+                "color": "green",
+                "value": 250000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 102,
+      "title": "Deployable Liquid Cash (Runway Reserves)",
+      "description": "Instantly deployable T0/T1 cash reserves net of credit card float (open accounts where include_in_runway = 1).",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 3
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "SELECT\n  ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS \"Deployable Liquid Cash\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.include_in_runway = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))",
+          "rawQueryText": "SELECT\n  ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS \"Deployable Liquid Cash\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.include_in_runway = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))",
+          "queryText": "SELECT\n  ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS \"Deployable Liquid Cash\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.include_in_runway = 1\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 15000
+              },
+              {
+                "color": "green",
+                "value": 30000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 103,
+      "title": "Baseline Liquidity Runway (Core Burn)",
+      "description": "Months of core living burn (exact 90-day net-of-refunds average) covered by deployable liquid cash if all income stops.",
+      "type": "gauge",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 3
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nliquid AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS bal\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.include_in_runway = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\ncore_burn AS (\n  SELECT MAX(1.0, COALESCE(-SUM(t.amount) / 100.0, 0.0) / 3.0) AS monthly_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n)\nSELECT\n  ROUND(MAX(0.0, liquid.bal) / core_burn.monthly_burn, 1) AS \"Runway (mo)\"\nFROM liquid, core_burn",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nliquid AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS bal\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.include_in_runway = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\ncore_burn AS (\n  SELECT MAX(1.0, COALESCE(-SUM(t.amount) / 100.0, 0.0) / 3.0) AS monthly_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n)\nSELECT\n  ROUND(MAX(0.0, liquid.bal) / core_burn.monthly_burn, 1) AS \"Runway (mo)\"\nFROM liquid, core_burn",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nliquid AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS bal\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.include_in_runway = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\ncore_burn AS (\n  SELECT MAX(1.0, COALESCE(-SUM(t.amount) / 100.0, 0.0) / 3.0) AS monthly_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND mc.include_in_core_burn = 1\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n)\nSELECT\n  ROUND(MAX(0.0, liquid.bal) / core_burn.monthly_burn, 1) AS \"Runway (mo)\"\nFROM liquid, core_burn",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 18,
+          "unit": "suffix: mo",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 3.0
+              },
+              {
+                "color": "green",
+                "value": 6.0
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "showThresholdLabels": true,
+        "showThresholdMarkers": true
+      }
+    },
+    {
+      "id": 104,
+      "title": "True Savings Rate (T-90D, Incl. Pre-Tax)",
+      "description": "Rolling 90-day retention rate including pre-tax 401(k), employer match, and HSA deferrals from meta_household_earners.",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 7
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nflow AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,\n    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\npretax AS (\n  SELECT\n    COALESCE(SUM(\n      COALESCE(e.monthly_pretax_401k_usd, 0.0)\n      + COALESCE(e.monthly_employer_match_usd, 0.0)\n      + COALESCE(e.monthly_hsa_contrib_usd, 0.0)\n    ), 0.0) AS pretax_mo\n  FROM meta_household_earners e\n  WHERE (LOWER('$owner') = 'all' OR LOWER(COALESCE(e.owner_key, 'joint')) = LOWER('$owner'))\n)\nSELECT\n  ROUND(\n    CASE\n      WHEN (flow.net_income + pretax.pretax_mo) <= 0 THEN 0.0\n      ELSE (((flow.net_income - flow.core_burn) + pretax.pretax_mo) / (flow.net_income + pretax.pretax_mo)) * 100.0\n    END,\n    1\n  ) AS \"True Savings Rate (%)\"\nFROM flow, pretax",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nflow AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,\n    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\npretax AS (\n  SELECT\n    COALESCE(SUM(\n      COALESCE(e.monthly_pretax_401k_usd, 0.0)\n      + COALESCE(e.monthly_employer_match_usd, 0.0)\n      + COALESCE(e.monthly_hsa_contrib_usd, 0.0)\n    ), 0.0) AS pretax_mo\n  FROM meta_household_earners e\n  WHERE (LOWER('$owner') = 'all' OR LOWER(COALESCE(e.owner_key, 'joint')) = LOWER('$owner'))\n)\nSELECT\n  ROUND(\n    CASE\n      WHEN (flow.net_income + pretax.pretax_mo) <= 0 THEN 0.0\n      ELSE (((flow.net_income - flow.core_burn) + pretax.pretax_mo) / (flow.net_income + pretax.pretax_mo)) * 100.0\n    END,\n    1\n  ) AS \"True Savings Rate (%)\"\nFROM flow, pretax",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nflow AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,\n    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\npretax AS (\n  SELECT\n    COALESCE(SUM(\n      COALESCE(e.monthly_pretax_401k_usd, 0.0)\n      + COALESCE(e.monthly_employer_match_usd, 0.0)\n      + COALESCE(e.monthly_hsa_contrib_usd, 0.0)\n    ), 0.0) AS pretax_mo\n  FROM meta_household_earners e\n  WHERE (LOWER('$owner') = 'all' OR LOWER(COALESCE(e.owner_key, 'joint')) = LOWER('$owner'))\n)\nSELECT\n  ROUND(\n    CASE\n      WHEN (flow.net_income + pretax.pretax_mo) <= 0 THEN 0.0\n      ELSE (((flow.net_income - flow.core_burn) + pretax.pretax_mo) / (flow.net_income + pretax.pretax_mo)) * 100.0\n    END,\n    1\n  ) AS \"True Savings Rate (%)\"\nFROM flow, pretax",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 15
+              },
+              {
+                "color": "green",
+                "value": 25
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 105,
+      "title": "Monthly Free Cash Flow (After CapEx)",
+      "description": "Investable monthly cash surplus after core living burn (T-90D) and amortized CapEx accruals (TTM / amortize_months).",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 7
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nflow AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,\n    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ncapex AS (\n  SELECT\n    COALESCE(SUM(MAX(0.0, (-t.amount / 100.0)) / MAX(1.0, CAST(COALESCE(mc.amortize_months, 60) AS REAL))), 0.0) AS capex_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.spend_tier = 'capex_amortized'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n)\nSELECT\n  ROUND(flow.net_income - flow.core_burn - capex.capex_mo, 2) AS \"Monthly Free Cash Flow\"\nFROM flow, capex",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nflow AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,\n    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ncapex AS (\n  SELECT\n    COALESCE(SUM(MAX(0.0, (-t.amount / 100.0)) / MAX(1.0, CAST(COALESCE(mc.amortize_months, 60) AS REAL))), 0.0) AS capex_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.spend_tier = 'capex_amortized'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n)\nSELECT\n  ROUND(flow.net_income - flow.core_burn - capex.capex_mo, 2) AS \"Monthly Free Cash Flow\"\nFROM flow, capex",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nflow AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,\n    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ncapex AS (\n  SELECT\n    COALESCE(SUM(MAX(0.0, (-t.amount / 100.0)) / MAX(1.0, CAST(COALESCE(mc.amortize_months, 60) AS REAL))), 0.0) AS capex_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.spend_tier = 'capex_amortized'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n)\nSELECT\n  ROUND(flow.net_income - flow.core_burn - capex.capex_mo, 2) AS \"Monthly Free Cash Flow\"\nFROM flow, capex",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 500
+              },
+              {
+                "color": "green",
+                "value": 2000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 108,
+      "title": "Assets by Liquidity Tier (After-Tax)",
+      "description": "Distribution of open assets across T0 (Instant Cash) through T5 (Illiquid Physical) after applying Pre-Tax Haircut %.",
+      "type": "piechart",
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 12,
+        "y": 7
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "SELECT\n  v.liquidity_tier AS \"Liquidity Tier\",\n  ROUND(\n    SUM(\n      CASE\n        WHEN v.tax_treatment = 'pre_tax_deferred'\n          THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0))\n        ELSE v.balance_usd\n      END\n    ),\n    2\n  ) AS \"After-Tax Value ($)\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.side = 'asset'\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\nGROUP BY v.liquidity_tier, v.liquidity_rank\nHAVING SUM(v.balance_usd) > 0\nORDER BY v.liquidity_rank ASC",
+          "rawQueryText": "SELECT\n  v.liquidity_tier AS \"Liquidity Tier\",\n  ROUND(\n    SUM(\n      CASE\n        WHEN v.tax_treatment = 'pre_tax_deferred'\n          THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0))\n        ELSE v.balance_usd\n      END\n    ),\n    2\n  ) AS \"After-Tax Value ($)\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.side = 'asset'\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\nGROUP BY v.liquidity_tier, v.liquidity_rank\nHAVING SUM(v.balance_usd) > 0\nORDER BY v.liquidity_rank ASC",
+          "queryText": "SELECT\n  v.liquidity_tier AS \"Liquidity Tier\",\n  ROUND(\n    SUM(\n      CASE\n        WHEN v.tax_treatment = 'pre_tax_deferred'\n          THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0))\n        ELSE v.balance_usd\n      END\n    ),\n    2\n  ) AS \"After-Tax Value ($)\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.side = 'asset'\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\nGROUP BY v.liquidity_tier, v.liquidity_rank\nHAVING SUM(v.balance_usd) > 0\nORDER BY v.liquidity_rank ASC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD"
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        }
+      }
+    },
+    {
+      "id": 110,
+      "title": "Tax Location Breakdown (After-Tax)",
+      "description": "Open asset allocation across Roth Tax-Free, Pre-Tax Deferred (after haircut), Taxable Capital Gains, HSA, and Exempt assets.",
+      "type": "piechart",
+      "gridPos": {
+        "h": 7,
+        "w": 6,
+        "x": 18,
+        "y": 7
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "SELECT\n  v.tax_treatment AS \"Tax Bucket\",\n  ROUND(\n    SUM(\n      CASE\n        WHEN v.tax_treatment = 'pre_tax_deferred'\n          THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0))\n        ELSE v.balance_usd\n      END\n    ),\n    2\n  ) AS \"After-Tax Value ($)\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.side = 'asset'\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\nGROUP BY v.tax_treatment\nHAVING SUM(v.balance_usd) > 0\nORDER BY 2 DESC",
+          "rawQueryText": "SELECT\n  v.tax_treatment AS \"Tax Bucket\",\n  ROUND(\n    SUM(\n      CASE\n        WHEN v.tax_treatment = 'pre_tax_deferred'\n          THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0))\n        ELSE v.balance_usd\n      END\n    ),\n    2\n  ) AS \"After-Tax Value ($)\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.side = 'asset'\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\nGROUP BY v.tax_treatment\nHAVING SUM(v.balance_usd) > 0\nORDER BY 2 DESC",
+          "queryText": "SELECT\n  v.tax_treatment AS \"Tax Bucket\",\n  ROUND(\n    SUM(\n      CASE\n        WHEN v.tax_treatment = 'pre_tax_deferred'\n          THEN v.balance_usd * (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0))\n        ELSE v.balance_usd\n      END\n    ),\n    2\n  ) AS \"After-Tax Value ($)\"\nFROM v_account_classification v\nWHERE v.is_closed = 0\n  AND v.side = 'asset'\n  AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\nGROUP BY v.tax_treatment\nHAVING SUM(v.balance_usd) > 0\nORDER BY 2 DESC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD"
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayLabels": [
+          "percent"
+        ],
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "showLegend": true,
+          "values": [
+            "value",
+            "percent"
+          ]
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        }
+      }
+    },
+    {
+      "id": 109,
+      "title": "Executive Financial Health Scorecard (100% Live SQL)",
+      "description": "Live benchmark health checks across freshness, runway, savings rate, high-APR debt, envelope deficits, and classification coverage.",
+      "type": "table",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 11
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nliquid AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS bal\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.include_in_runway = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\nflow AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,\n    MAX(1.0, COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0)) AS core_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\npretax AS (\n  SELECT COALESCE(SUM(COALESCE(monthly_pretax_401k_usd,0)+COALESCE(monthly_employer_match_usd,0)+COALESCE(monthly_hsa_contrib_usd,0)), 0.0) AS mo\n  FROM meta_household_earners\n),\ndebt AS (\n  SELECT COALESCE(SUM(CASE WHEN vs_hurdle_action = 'PAY_OFF_PRIORITY' THEN principal_usd ELSE 0.0 END), 0.0) AS high_apr_usd\n  FROM v_debt_inventory\n),\nenv AS (\n  SELECT\n    COUNT(CASE WHEN eb.available_usd < -0.01 THEN 1 END) AS deficit_cnt,\n    ROUND(ABS(COALESCE(SUM(CASE WHEN eb.available_usd < -0.01 THEN eb.available_usd ELSE 0.0 END), 0.0)), 2) AS deficit_usd\n  FROM v_envelope_balances eb\n  CROSS JOIN anchor_dt ad\n  WHERE eb.month = ad.max_month\n)\nSELECT\n  '1. Liquidity Runway' AS \"Dimension\",\n  printf('%.1f mo', MAX(0.0, liquid.bal) / flow.core_burn) AS \"Current\",\n  printf('>= %.1f mo', hp.emergency_fund_target_months) AS \"Target\",\n  CASE\n    WHEN (MAX(0.0, liquid.bal) / flow.core_burn) >= hp.emergency_fund_target_months THEN '🟢 OPTIMAL'\n    WHEN (MAX(0.0, liquid.bal) / flow.core_burn) >= 3.0 THEN '🟡 CAUTION'\n    ELSE '🔴 CRITICAL'\n  END AS \"Status\"\nFROM liquid, flow, meta_household_profile hp\nUNION ALL\nSELECT\n  '2. True Savings Rate (T-90D)',\n  printf('%.1f%%', CASE WHEN (flow.net_income + pretax.mo) <= 0 THEN 0.0 ELSE (((flow.net_income - flow.core_burn) + pretax.mo) / (flow.net_income + pretax.mo)) * 100.0 END),\n  '>= 25.0%',\n  CASE\n    WHEN (flow.net_income + pretax.mo) > 0 AND (((flow.net_income - flow.core_burn) + pretax.mo) / (flow.net_income + pretax.mo)) * 100.0 >= 25.0 THEN '🟢 STRONG'\n    WHEN (flow.net_income + pretax.mo) > 0 AND (((flow.net_income - flow.core_burn) + pretax.mo) / (flow.net_income + pretax.mo)) * 100.0 >= 15.0 THEN '🟡 MODERATE'\n    ELSE '🔴 TIGHT'\n  END\nFROM flow, pretax\nUNION ALL\nSELECT\n  '3. High-APR Priority Debt',\n  printf('$%.2f', debt.high_apr_usd),\n  printf('$0.00 (>= %.1f%%)', hp.high_apr_debt_hurdle_pct),\n  CASE WHEN debt.high_apr_usd <= 0.01 THEN '🟢 CLEAR' ELSE '🔴 PAY OFF ASAP' END\nFROM debt, meta_household_profile hp\nUNION ALL\nSELECT\n  '4. Anchor-Month Envelope Deficits',\n  printf('%d cats ($%.2f)', env.deficit_cnt, env.deficit_usd),\n  '0 deficits',\n  CASE WHEN env.deficit_cnt = 0 THEN '🟢 BALANCED' WHEN env.deficit_usd < 250 THEN '🟡 MINOR' ELSE '🔴 COVER DEFICIT' END\nFROM env\nUNION ALL\nSELECT\n  '5. Metadata Classification Coverage',\n  printf('%.1f%% (%d err)', es.classification_coverage_pct, es.validation_error_count),\n  '100.0% (0 err)',\n  CASE WHEN es.classification_coverage_pct >= 100.0 AND es.validation_error_count = 0 THEN '🟢 COMPLETE' ELSE '🟡 ACTION NEEDED' END\nFROM meta_export_status es WHERE es.id = 1",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nliquid AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS bal\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.include_in_runway = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\nflow AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,\n    MAX(1.0, COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0)) AS core_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\npretax AS (\n  SELECT COALESCE(SUM(COALESCE(monthly_pretax_401k_usd,0)+COALESCE(monthly_employer_match_usd,0)+COALESCE(monthly_hsa_contrib_usd,0)), 0.0) AS mo\n  FROM meta_household_earners\n),\ndebt AS (\n  SELECT COALESCE(SUM(CASE WHEN vs_hurdle_action = 'PAY_OFF_PRIORITY' THEN principal_usd ELSE 0.0 END), 0.0) AS high_apr_usd\n  FROM v_debt_inventory\n),\nenv AS (\n  SELECT\n    COUNT(CASE WHEN eb.available_usd < -0.01 THEN 1 END) AS deficit_cnt,\n    ROUND(ABS(COALESCE(SUM(CASE WHEN eb.available_usd < -0.01 THEN eb.available_usd ELSE 0.0 END), 0.0)), 2) AS deficit_usd\n  FROM v_envelope_balances eb\n  CROSS JOIN anchor_dt ad\n  WHERE eb.month = ad.max_month\n)\nSELECT\n  '1. Liquidity Runway' AS \"Dimension\",\n  printf('%.1f mo', MAX(0.0, liquid.bal) / flow.core_burn) AS \"Current\",\n  printf('>= %.1f mo', hp.emergency_fund_target_months) AS \"Target\",\n  CASE\n    WHEN (MAX(0.0, liquid.bal) / flow.core_burn) >= hp.emergency_fund_target_months THEN '🟢 OPTIMAL'\n    WHEN (MAX(0.0, liquid.bal) / flow.core_burn) >= 3.0 THEN '🟡 CAUTION'\n    ELSE '🔴 CRITICAL'\n  END AS \"Status\"\nFROM liquid, flow, meta_household_profile hp\nUNION ALL\nSELECT\n  '2. True Savings Rate (T-90D)',\n  printf('%.1f%%', CASE WHEN (flow.net_income + pretax.mo) <= 0 THEN 0.0 ELSE (((flow.net_income - flow.core_burn) + pretax.mo) / (flow.net_income + pretax.mo)) * 100.0 END),\n  '>= 25.0%',\n  CASE\n    WHEN (flow.net_income + pretax.mo) > 0 AND (((flow.net_income - flow.core_burn) + pretax.mo) / (flow.net_income + pretax.mo)) * 100.0 >= 25.0 THEN '🟢 STRONG'\n    WHEN (flow.net_income + pretax.mo) > 0 AND (((flow.net_income - flow.core_burn) + pretax.mo) / (flow.net_income + pretax.mo)) * 100.0 >= 15.0 THEN '🟡 MODERATE'\n    ELSE '🔴 TIGHT'\n  END\nFROM flow, pretax\nUNION ALL\nSELECT\n  '3. High-APR Priority Debt',\n  printf('$%.2f', debt.high_apr_usd),\n  printf('$0.00 (>= %.1f%%)', hp.high_apr_debt_hurdle_pct),\n  CASE WHEN debt.high_apr_usd <= 0.01 THEN '🟢 CLEAR' ELSE '🔴 PAY OFF ASAP' END\nFROM debt, meta_household_profile hp\nUNION ALL\nSELECT\n  '4. Anchor-Month Envelope Deficits',\n  printf('%d cats ($%.2f)', env.deficit_cnt, env.deficit_usd),\n  '0 deficits',\n  CASE WHEN env.deficit_cnt = 0 THEN '🟢 BALANCED' WHEN env.deficit_usd < 250 THEN '🟡 MINOR' ELSE '🔴 COVER DEFICIT' END\nFROM env\nUNION ALL\nSELECT\n  '5. Metadata Classification Coverage',\n  printf('%.1f%% (%d err)', es.classification_coverage_pct, es.validation_error_count),\n  '100.0% (0 err)',\n  CASE WHEN es.classification_coverage_pct >= 100.0 AND es.validation_error_count = 0 THEN '🟢 COMPLETE' ELSE '🟡 ACTION NEEDED' END\nFROM meta_export_status es WHERE es.id = 1",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nliquid AS (\n  SELECT COALESCE(SUM(v.balance_usd), 0.0) AS bal\n  FROM v_account_classification v\n  WHERE v.is_closed = 0 AND v.include_in_runway = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(v.owner, 'joint')) = LOWER('$owner'))\n),\nflow AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS net_income,\n    MAX(1.0, COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0)) AS core_burn\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\npretax AS (\n  SELECT COALESCE(SUM(COALESCE(monthly_pretax_401k_usd,0)+COALESCE(monthly_employer_match_usd,0)+COALESCE(monthly_hsa_contrib_usd,0)), 0.0) AS mo\n  FROM meta_household_earners\n),\ndebt AS (\n  SELECT COALESCE(SUM(CASE WHEN vs_hurdle_action = 'PAY_OFF_PRIORITY' THEN principal_usd ELSE 0.0 END), 0.0) AS high_apr_usd\n  FROM v_debt_inventory\n),\nenv AS (\n  SELECT\n    COUNT(CASE WHEN eb.available_usd < -0.01 THEN 1 END) AS deficit_cnt,\n    ROUND(ABS(COALESCE(SUM(CASE WHEN eb.available_usd < -0.01 THEN eb.available_usd ELSE 0.0 END), 0.0)), 2) AS deficit_usd\n  FROM v_envelope_balances eb\n  CROSS JOIN anchor_dt ad\n  WHERE eb.month = ad.max_month\n)\nSELECT\n  '1. Liquidity Runway' AS \"Dimension\",\n  printf('%.1f mo', MAX(0.0, liquid.bal) / flow.core_burn) AS \"Current\",\n  printf('>= %.1f mo', hp.emergency_fund_target_months) AS \"Target\",\n  CASE\n    WHEN (MAX(0.0, liquid.bal) / flow.core_burn) >= hp.emergency_fund_target_months THEN '🟢 OPTIMAL'\n    WHEN (MAX(0.0, liquid.bal) / flow.core_burn) >= 3.0 THEN '🟡 CAUTION'\n    ELSE '🔴 CRITICAL'\n  END AS \"Status\"\nFROM liquid, flow, meta_household_profile hp\nUNION ALL\nSELECT\n  '2. True Savings Rate (T-90D)',\n  printf('%.1f%%', CASE WHEN (flow.net_income + pretax.mo) <= 0 THEN 0.0 ELSE (((flow.net_income - flow.core_burn) + pretax.mo) / (flow.net_income + pretax.mo)) * 100.0 END),\n  '>= 25.0%',\n  CASE\n    WHEN (flow.net_income + pretax.mo) > 0 AND (((flow.net_income - flow.core_burn) + pretax.mo) / (flow.net_income + pretax.mo)) * 100.0 >= 25.0 THEN '🟢 STRONG'\n    WHEN (flow.net_income + pretax.mo) > 0 AND (((flow.net_income - flow.core_burn) + pretax.mo) / (flow.net_income + pretax.mo)) * 100.0 >= 15.0 THEN '🟡 MODERATE'\n    ELSE '🔴 TIGHT'\n  END\nFROM flow, pretax\nUNION ALL\nSELECT\n  '3. High-APR Priority Debt',\n  printf('$%.2f', debt.high_apr_usd),\n  printf('$0.00 (>= %.1f%%)', hp.high_apr_debt_hurdle_pct),\n  CASE WHEN debt.high_apr_usd <= 0.01 THEN '🟢 CLEAR' ELSE '🔴 PAY OFF ASAP' END\nFROM debt, meta_household_profile hp\nUNION ALL\nSELECT\n  '4. Anchor-Month Envelope Deficits',\n  printf('%d cats ($%.2f)', env.deficit_cnt, env.deficit_usd),\n  '0 deficits',\n  CASE WHEN env.deficit_cnt = 0 THEN '🟢 BALANCED' WHEN env.deficit_usd < 250 THEN '🟡 MINOR' ELSE '🔴 COVER DEFICIT' END\nFROM env\nUNION ALL\nSELECT\n  '5. Metadata Classification Coverage',\n  printf('%.1f%% (%d err)', es.classification_coverage_pct, es.validation_error_count),\n  '100.0% (0 err)',\n  CASE WHEN es.classification_coverage_pct >= 100.0 AND es.validation_error_count = 0 THEN '🟢 COMPLETE' ELSE '🟡 ACTION NEEDED' END\nFROM meta_export_status es WHERE es.id = 1",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Status"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "center"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    },
+    {
+      "id": 111,
+      "title": "Next-Dollar Capital Allocation Preview (Financial Order of Operations)",
+      "description": "Live status across the 7 FOO rungs: T0 Buffer, Employer Match, High-APR Debt, Calibrated EF, Tax-Advantaged Caps, Moderate Debt, and Taxable FIRE Bridge.",
+      "type": "table",
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncash AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN liquidity_tier = 'T0_instant' THEN balance_usd ELSE 0.0 END), 0.0)\n      + COALESCE(SUM(CASE WHEN liquidity_tier = 'L0_revolving_float' THEN balance_usd ELSE 0.0 END), 0.0) AS t0_net,\n    COALESCE(SUM(CASE WHEN include_in_runway = 1 THEN balance_usd ELSE 0.0 END), 0.0) AS runway_cash\n  FROM v_account_classification\n  WHERE is_closed = 0\n),\nburn AS (\n  SELECT\n    COALESCE(-SUM(CASE WHEN mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_mo,\n    COALESCE(-SUM(CASE WHEN mc.include_in_core_burn = 1 THEN t.amount * (mc.austerity_keep_pct / 100.0) ELSE 0 END) / 100.0 / 3.0, 0.0) AS austerity_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ndebt AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN vs_hurdle_action = 'PAY_OFF_PRIORITY' THEN principal_usd ELSE 0.0 END), 0.0) AS high_apr,\n    COALESCE(SUM(CASE WHEN vs_hurdle_action = 'MIN_PAY_INVEST_SURPLUS' AND effective_apr_pct >= 4.0 THEN principal_usd ELSE 0.0 END), 0.0) AS mod_apr\n  FROM v_debt_inventory\n),\nearners AS (\n  SELECT\n    COUNT(*) AS n_earners,\n    SUM(CASE WHEN hsa_eligible = 1 THEN 1 ELSE 0 END) AS hsa_elig_cnt,\n    COALESCE(SUM(COALESCE(monthly_employer_match_usd, 0.0)), 0.0) AS match_mo,\n    SUM(CASE WHEN monthly_employer_match_usd IS NULL THEN 1 ELSE 0 END) AS match_nulls,\n    COALESCE(SUM(COALESCE(monthly_hsa_contrib_usd, 0.0) * 12.0), 0.0) AS hsa_yr,\n    COALESCE(SUM(MAX(0.0, annual_401k_limit_usd - COALESCE(monthly_pretax_401k_usd, 0.0) * 12.0)), 0.0) AS k401_yr_gap\n  FROM meta_household_earners\n)\nSELECT\n  1 AS \"Rung\",\n  'T0 Checking Buffer (Net of CC Float)' AS \"FOO Priority\",\n  ROUND(cash.t0_net, 2) AS \"Current ($)\",\n  ROUND(burn.core_mo, 2) AS \"Target / Cap ($)\",\n  ROUND(MAX(0.0, burn.core_mo - cash.t0_net), 2) AS \"Remaining Gap ($)\",\n  CASE WHEN cash.t0_net >= burn.core_mo THEN '🟢 FUNDED' ELSE '🔴 TOP UP FIRST' END AS \"Action\"\nFROM cash, burn\nUNION ALL\nSELECT\n  2,\n  'Full Employer 401(k) Match (Payroll)',\n  ROUND(earners.match_mo * 12.0, 2),\n  ROUND(earners.match_mo * 12.0, 2),\n  0.0,\n  CASE WHEN earners.match_nulls > 0 THEN '🟡 VERIFY IN PROFILE' ELSE '🟢 VERIFY 100% CAPTURE' END\nFROM earners\nUNION ALL\nSELECT\n  3,\n  printf('High-APR Debt Avalanche (>= %.1f%%)', hp.high_apr_debt_hurdle_pct),\n  0.0,\n  ROUND(debt.high_apr, 2),\n  ROUND(debt.high_apr, 2),\n  CASE WHEN debt.high_apr <= 0.01 THEN '🟢 CLEAR' ELSE '🔴 ROUTE 100% FCF HERE' END\nFROM debt, meta_household_profile hp\nUNION ALL\nSELECT\n  4,\n  printf('Calibrated Emergency Fund (%.0f mo Austerity+COBRA)', hp.emergency_fund_target_months),\n  ROUND(cash.runway_cash, 2),\n  ROUND(MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)), 2),\n  ROUND(MAX(0.0, MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) - cash.runway_cash), 2),\n  CASE WHEN cash.runway_cash >= MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) THEN '🟢 FUNDED' ELSE '🟡 BUILD HYSA/T-BILLS' END\nFROM cash, burn, meta_household_profile hp\nUNION ALL\nSELECT\n  5,\n  'Tax-Advantaged Annual Space (HSA + IRAs + 401k)',\n  ROUND(earners.hsa_yr, 2),\n  ROUND((CASE WHEN earners.hsa_elig_cnt > 0 THEN hp.hsa_family_limit_usd ELSE 0.0 END) + (hp.ira_annual_limit_usd * MAX(1, earners.n_earners)) + earners.k401_yr_gap, 2),\n  ROUND(MAX(0.0, (CASE WHEN earners.hsa_elig_cnt > 0 THEN hp.hsa_family_limit_usd - earners.hsa_yr ELSE 0.0 END)) + (hp.ira_annual_limit_usd * MAX(1, earners.n_earners)) + earners.k401_yr_gap, 2),\n  '🔵 MAX HSA -> ROTH IRA -> 401K'\nFROM earners, meta_household_profile hp\nUNION ALL\nSELECT\n  6,\n  printf('Moderate-APR Debt (4.0%% - %.1f%%) vs Invest', hp.high_apr_debt_hurdle_pct),\n  0.0,\n  ROUND(debt.mod_apr, 2),\n  ROUND(debt.mod_apr, 2),\n  CASE WHEN debt.mod_apr <= 0.01 THEN '🟢 NONE' ELSE '🟡 COMPARE HURDLE SPREAD' END\nFROM debt, meta_household_profile hp\nUNION ALL\nSELECT\n  7,\n  'Taxable Brokerage FIRE Bridge & Sinking Funds',\n  ROUND((SELECT COALESCE(SUM(balance_usd), 0.0) FROM v_account_classification WHERE is_closed = 0 AND liquidity_tier = 'T2_taxable_liquid'), 2),\n  0.0,\n  0.0,\n  '🚀 ROUTE REMAINING SURPLUS'",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncash AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN liquidity_tier = 'T0_instant' THEN balance_usd ELSE 0.0 END), 0.0)\n      + COALESCE(SUM(CASE WHEN liquidity_tier = 'L0_revolving_float' THEN balance_usd ELSE 0.0 END), 0.0) AS t0_net,\n    COALESCE(SUM(CASE WHEN include_in_runway = 1 THEN balance_usd ELSE 0.0 END), 0.0) AS runway_cash\n  FROM v_account_classification\n  WHERE is_closed = 0\n),\nburn AS (\n  SELECT\n    COALESCE(-SUM(CASE WHEN mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_mo,\n    COALESCE(-SUM(CASE WHEN mc.include_in_core_burn = 1 THEN t.amount * (mc.austerity_keep_pct / 100.0) ELSE 0 END) / 100.0 / 3.0, 0.0) AS austerity_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ndebt AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN vs_hurdle_action = 'PAY_OFF_PRIORITY' THEN principal_usd ELSE 0.0 END), 0.0) AS high_apr,\n    COALESCE(SUM(CASE WHEN vs_hurdle_action = 'MIN_PAY_INVEST_SURPLUS' AND effective_apr_pct >= 4.0 THEN principal_usd ELSE 0.0 END), 0.0) AS mod_apr\n  FROM v_debt_inventory\n),\nearners AS (\n  SELECT\n    COUNT(*) AS n_earners,\n    SUM(CASE WHEN hsa_eligible = 1 THEN 1 ELSE 0 END) AS hsa_elig_cnt,\n    COALESCE(SUM(COALESCE(monthly_employer_match_usd, 0.0)), 0.0) AS match_mo,\n    SUM(CASE WHEN monthly_employer_match_usd IS NULL THEN 1 ELSE 0 END) AS match_nulls,\n    COALESCE(SUM(COALESCE(monthly_hsa_contrib_usd, 0.0) * 12.0), 0.0) AS hsa_yr,\n    COALESCE(SUM(MAX(0.0, annual_401k_limit_usd - COALESCE(monthly_pretax_401k_usd, 0.0) * 12.0)), 0.0) AS k401_yr_gap\n  FROM meta_household_earners\n)\nSELECT\n  1 AS \"Rung\",\n  'T0 Checking Buffer (Net of CC Float)' AS \"FOO Priority\",\n  ROUND(cash.t0_net, 2) AS \"Current ($)\",\n  ROUND(burn.core_mo, 2) AS \"Target / Cap ($)\",\n  ROUND(MAX(0.0, burn.core_mo - cash.t0_net), 2) AS \"Remaining Gap ($)\",\n  CASE WHEN cash.t0_net >= burn.core_mo THEN '🟢 FUNDED' ELSE '🔴 TOP UP FIRST' END AS \"Action\"\nFROM cash, burn\nUNION ALL\nSELECT\n  2,\n  'Full Employer 401(k) Match (Payroll)',\n  ROUND(earners.match_mo * 12.0, 2),\n  ROUND(earners.match_mo * 12.0, 2),\n  0.0,\n  CASE WHEN earners.match_nulls > 0 THEN '🟡 VERIFY IN PROFILE' ELSE '🟢 VERIFY 100% CAPTURE' END\nFROM earners\nUNION ALL\nSELECT\n  3,\n  printf('High-APR Debt Avalanche (>= %.1f%%)', hp.high_apr_debt_hurdle_pct),\n  0.0,\n  ROUND(debt.high_apr, 2),\n  ROUND(debt.high_apr, 2),\n  CASE WHEN debt.high_apr <= 0.01 THEN '🟢 CLEAR' ELSE '🔴 ROUTE 100% FCF HERE' END\nFROM debt, meta_household_profile hp\nUNION ALL\nSELECT\n  4,\n  printf('Calibrated Emergency Fund (%.0f mo Austerity+COBRA)', hp.emergency_fund_target_months),\n  ROUND(cash.runway_cash, 2),\n  ROUND(MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)), 2),\n  ROUND(MAX(0.0, MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) - cash.runway_cash), 2),\n  CASE WHEN cash.runway_cash >= MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) THEN '🟢 FUNDED' ELSE '🟡 BUILD HYSA/T-BILLS' END\nFROM cash, burn, meta_household_profile hp\nUNION ALL\nSELECT\n  5,\n  'Tax-Advantaged Annual Space (HSA + IRAs + 401k)',\n  ROUND(earners.hsa_yr, 2),\n  ROUND((CASE WHEN earners.hsa_elig_cnt > 0 THEN hp.hsa_family_limit_usd ELSE 0.0 END) + (hp.ira_annual_limit_usd * MAX(1, earners.n_earners)) + earners.k401_yr_gap, 2),\n  ROUND(MAX(0.0, (CASE WHEN earners.hsa_elig_cnt > 0 THEN hp.hsa_family_limit_usd - earners.hsa_yr ELSE 0.0 END)) + (hp.ira_annual_limit_usd * MAX(1, earners.n_earners)) + earners.k401_yr_gap, 2),\n  '🔵 MAX HSA -> ROTH IRA -> 401K'\nFROM earners, meta_household_profile hp\nUNION ALL\nSELECT\n  6,\n  printf('Moderate-APR Debt (4.0%% - %.1f%%) vs Invest', hp.high_apr_debt_hurdle_pct),\n  0.0,\n  ROUND(debt.mod_apr, 2),\n  ROUND(debt.mod_apr, 2),\n  CASE WHEN debt.mod_apr <= 0.01 THEN '🟢 NONE' ELSE '🟡 COMPARE HURDLE SPREAD' END\nFROM debt, meta_household_profile hp\nUNION ALL\nSELECT\n  7,\n  'Taxable Brokerage FIRE Bridge & Sinking Funds',\n  ROUND((SELECT COALESCE(SUM(balance_usd), 0.0) FROM v_account_classification WHERE is_closed = 0 AND liquidity_tier = 'T2_taxable_liquid'), 2),\n  0.0,\n  0.0,\n  '🚀 ROUTE REMAINING SURPLUS'",
+          "queryText": "WITH anchor AS (\n  SELECT\n    COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\ncash AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN liquidity_tier = 'T0_instant' THEN balance_usd ELSE 0.0 END), 0.0)\n      + COALESCE(SUM(CASE WHEN liquidity_tier = 'L0_revolving_float' THEN balance_usd ELSE 0.0 END), 0.0) AS t0_net,\n    COALESCE(SUM(CASE WHEN include_in_runway = 1 THEN balance_usd ELSE 0.0 END), 0.0) AS runway_cash\n  FROM v_account_classification\n  WHERE is_closed = 0\n),\nburn AS (\n  SELECT\n    COALESCE(-SUM(CASE WHEN mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS core_mo,\n    COALESCE(-SUM(CASE WHEN mc.include_in_core_burn = 1 THEN t.amount * (mc.austerity_keep_pct / 100.0) ELSE 0 END) / 100.0 / 3.0, 0.0) AS austerity_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.is_income = 0\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\ndebt AS (\n  SELECT\n    COALESCE(SUM(CASE WHEN vs_hurdle_action = 'PAY_OFF_PRIORITY' THEN principal_usd ELSE 0.0 END), 0.0) AS high_apr,\n    COALESCE(SUM(CASE WHEN vs_hurdle_action = 'MIN_PAY_INVEST_SURPLUS' AND effective_apr_pct >= 4.0 THEN principal_usd ELSE 0.0 END), 0.0) AS mod_apr\n  FROM v_debt_inventory\n),\nearners AS (\n  SELECT\n    COUNT(*) AS n_earners,\n    SUM(CASE WHEN hsa_eligible = 1 THEN 1 ELSE 0 END) AS hsa_elig_cnt,\n    COALESCE(SUM(COALESCE(monthly_employer_match_usd, 0.0)), 0.0) AS match_mo,\n    SUM(CASE WHEN monthly_employer_match_usd IS NULL THEN 1 ELSE 0 END) AS match_nulls,\n    COALESCE(SUM(COALESCE(monthly_hsa_contrib_usd, 0.0) * 12.0), 0.0) AS hsa_yr,\n    COALESCE(SUM(MAX(0.0, annual_401k_limit_usd - COALESCE(monthly_pretax_401k_usd, 0.0) * 12.0)), 0.0) AS k401_yr_gap\n  FROM meta_household_earners\n)\nSELECT\n  1 AS \"Rung\",\n  'T0 Checking Buffer (Net of CC Float)' AS \"FOO Priority\",\n  ROUND(cash.t0_net, 2) AS \"Current ($)\",\n  ROUND(burn.core_mo, 2) AS \"Target / Cap ($)\",\n  ROUND(MAX(0.0, burn.core_mo - cash.t0_net), 2) AS \"Remaining Gap ($)\",\n  CASE WHEN cash.t0_net >= burn.core_mo THEN '🟢 FUNDED' ELSE '🔴 TOP UP FIRST' END AS \"Action\"\nFROM cash, burn\nUNION ALL\nSELECT\n  2,\n  'Full Employer 401(k) Match (Payroll)',\n  ROUND(earners.match_mo * 12.0, 2),\n  ROUND(earners.match_mo * 12.0, 2),\n  0.0,\n  CASE WHEN earners.match_nulls > 0 THEN '🟡 VERIFY IN PROFILE' ELSE '🟢 VERIFY 100% CAPTURE' END\nFROM earners\nUNION ALL\nSELECT\n  3,\n  printf('High-APR Debt Avalanche (>= %.1f%%)', hp.high_apr_debt_hurdle_pct),\n  0.0,\n  ROUND(debt.high_apr, 2),\n  ROUND(debt.high_apr, 2),\n  CASE WHEN debt.high_apr <= 0.01 THEN '🟢 CLEAR' ELSE '🔴 ROUTE 100% FCF HERE' END\nFROM debt, meta_household_profile hp\nUNION ALL\nSELECT\n  4,\n  printf('Calibrated Emergency Fund (%.0f mo Austerity+COBRA)', hp.emergency_fund_target_months),\n  ROUND(cash.runway_cash, 2),\n  ROUND(MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)), 2),\n  ROUND(MAX(0.0, MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) - cash.runway_cash), 2),\n  CASE WHEN cash.runway_cash >= MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) THEN '🟢 FUNDED' ELSE '🟡 BUILD HYSA/T-BILLS' END\nFROM cash, burn, meta_household_profile hp\nUNION ALL\nSELECT\n  5,\n  'Tax-Advantaged Annual Space (HSA + IRAs + 401k)',\n  ROUND(earners.hsa_yr, 2),\n  ROUND((CASE WHEN earners.hsa_elig_cnt > 0 THEN hp.hsa_family_limit_usd ELSE 0.0 END) + (hp.ira_annual_limit_usd * MAX(1, earners.n_earners)) + earners.k401_yr_gap, 2),\n  ROUND(MAX(0.0, (CASE WHEN earners.hsa_elig_cnt > 0 THEN hp.hsa_family_limit_usd - earners.hsa_yr ELSE 0.0 END)) + (hp.ira_annual_limit_usd * MAX(1, earners.n_earners)) + earners.k401_yr_gap, 2),\n  '🔵 MAX HSA -> ROTH IRA -> 401K'\nFROM earners, meta_household_profile hp\nUNION ALL\nSELECT\n  6,\n  printf('Moderate-APR Debt (4.0%% - %.1f%%) vs Invest', hp.high_apr_debt_hurdle_pct),\n  0.0,\n  ROUND(debt.mod_apr, 2),\n  ROUND(debt.mod_apr, 2),\n  CASE WHEN debt.mod_apr <= 0.01 THEN '🟢 NONE' ELSE '🟡 COMPARE HURDLE SPREAD' END\nFROM debt, meta_household_profile hp\nUNION ALL\nSELECT\n  7,\n  'Taxable Brokerage FIRE Bridge & Sinking Funds',\n  ROUND((SELECT COALESCE(SUM(balance_usd), 0.0) FROM v_account_classification WHERE is_closed = 0 AND liquidity_tier = 'T2_taxable_liquid'), 2),\n  0.0,\n  0.0,\n  '🚀 ROUTE REMAINING SURPLUS'",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Current ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Target / Cap ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Remaining Gap ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Action"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "center"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
+    }
+  ],
+  "refresh": "",
+  "schemaVersion": 39,
+  "tags": [
+    "fin-intel",
+    "actual",
+    "sqlite",
+    "finance",
+    "overview",
+    "executive"
+  ],
+  "templating": {
+    "list": [
+      {
+        "current": {
+          "selected": true,
+          "text": "All",
+          "value": "all"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "Owner",
+        "multi": false,
+        "name": "owner",
+        "options": [
+          {
+            "selected": true,
+            "text": "All",
+            "value": "all"
+          },
+          {
+            "selected": false,
+            "text": "J",
+            "value": "j"
+          },
+          {
+            "selected": false,
+            "text": "P",
+            "value": "p"
+          },
+          {
+            "selected": false,
+            "text": "Joint",
+            "value": "joint"
+          }
+        ],
+        "query": "All : all, J : j, P : p, Joint : joint",
+        "skipUrlSync": false,
+        "type": "custom"
+      },
+      {
+        "current": {
+          "selected": true,
+          "text": "20%",
+          "value": "20"
+        },
+        "hide": 0,
+        "includeAll": false,
+        "label": "Pre-Tax Haircut %",
+        "multi": false,
+        "name": "tax_haircut_pct",
+        "options": [
+          {
+            "selected": false,
+            "text": "0%",
+            "value": "0"
+          },
+          {
+            "selected": false,
+            "text": "15%",
+            "value": "15"
+          },
+          {
+            "selected": true,
+            "text": "20%",
+            "value": "20"
+          },
+          {
+            "selected": false,
+            "text": "25%",
+            "value": "25"
+          },
+          {
+            "selected": false,
+            "text": "30%",
+            "value": "30"
+          }
+        ],
+        "query": "0% : 0, 15% : 15, 20% : 20, 25% : 25, 30% : 30",
+        "skipUrlSync": false,
+        "type": "custom"
+      }
+    ]
+  },
+  "time": {
+    "from": "now-90d",
+    "to": "now"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "30m",
+      "1h",
+      "2h",
+      "1d"
+    ]
+  },
+  "timezone": "browser",
+  "title": "01 · Financial Overview & Capital Allocation",
+  "uid": "fin-01-overview",
+  "version": 1
+}

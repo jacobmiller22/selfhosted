@@ -1,0 +1,546 @@
+"""Page 02: Cash Flow, Budgeting & Spend Intelligence (fin-02-cashflow)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..common import (
+    ANCHOR_CTE,
+    NON_TRANSFER_GUARD,
+    SPLIT_TX_GUARD,
+    bargauge_panel,
+    make_dashboard,
+    owner_filter,
+    pie_panel,
+    stat_panel,
+    table_panel,
+    timeseries_panel,
+    unit_override,
+    var_custom,
+    var_owner,
+    var_query_single,
+)
+
+
+def build_cashflow_dashboard() -> dict[str, Any]:
+    own_mc = owner_filter("mc.owner")
+    tier_filter = "(LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier')"
+    grp_filter = "('$category_group' = '__ALL__' OR mc.group_name = '$category_group')"
+    lookback = "CAST('$lookback_days' AS INTEGER)"
+    lookback_real = "CAST('$lookback_days' AS REAL)"
+
+    panels = [
+        # 1. Monthly Income (T-90D Avg) - matches ui-inspector metric-registry
+        stat_panel(
+            panel_id=201,
+            title="Monthly Income (T-90D Avg)",
+            description="Rolling 90-day average monthly on-budget net income (split-safe, transfers excluded), filtered by Owner.",
+            grid_pos={"h": 4, "w": 6, "x": 0, "y": 0},
+            thresholds=[
+                {"color": "red", "value": None},
+                {"color": "yellow", "value": 4000},
+                {"color": "green", "value": 8000},
+            ],
+            sql=f"""
+WITH {ANCHOR_CTE}
+SELECT
+  ROUND(COALESCE(SUM(t.amount) / 100.0 / 3.0, 0.0), 2) AS "Monthly Income"
+FROM transactions t
+JOIN accounts a ON t.acct = a.id
+JOIN meta_categories mc ON t.category = mc.category_id
+LEFT JOIN payees p ON t.description = p.id
+CROSS JOIN anchor_dt ad
+WHERE {SPLIT_TX_GUARD}
+  AND COALESCE(a.tombstone, 0) = 0
+  AND COALESCE(a.offbudget, 0) = 0
+  AND {NON_TRANSFER_GUARD}
+  AND mc.is_income = 1
+  AND {own_mc}
+  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)
+  AND t.date <= ad.max_d
+""",
+        ),
+        # 2. Monthly Operating Spend (Core Living) - matches ui-inspector metric-registry
+        stat_panel(
+            panel_id=202,
+            title="Monthly Operating Spend (Core Living)",
+            description="Net-of-refunds monthly core living burn normalized over the selected Lookback Days (excludes transfers, savings, and one-time CapEx).",
+            grid_pos={"h": 4, "w": 6, "x": 6, "y": 0},
+            thresholds=[
+                {"color": "green", "value": None},
+                {"color": "yellow", "value": 6000},
+                {"color": "red", "value": 8500},
+            ],
+            sql=f"""
+WITH {ANCHOR_CTE}
+SELECT
+  ROUND(
+    COALESCE(-SUM(t.amount) / 100.0, 0.0) * (30.4375 / MAX(1.0, {lookback_real})),
+    2
+  ) AS "Monthly Operating Spend"
+FROM transactions t
+JOIN accounts a ON t.acct = a.id
+JOIN meta_categories mc ON t.category = mc.category_id
+LEFT JOIN payees p ON t.description = p.id
+CROSS JOIN anchor_dt ad
+WHERE {SPLIT_TX_GUARD}
+  AND COALESCE(a.tombstone, 0) = 0
+  AND COALESCE(a.offbudget, 0) = 0
+  AND {NON_TRANSFER_GUARD}
+  AND mc.is_income = 0
+  AND mc.include_in_core_burn = 1
+  AND {own_mc}
+  AND {tier_filter}
+  AND {grp_filter}
+  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || ({lookback} - 1) || ' day')) AS INTEGER)
+  AND t.date <= ad.max_d
+""",
+        ),
+        # 3. Monthly Spend: Amortized Total (Incl. CapEx) - upgraded PR #160
+        stat_panel(
+            panel_id=203,
+            title="Monthly All-In Cost (Incl. Amortized CapEx)",
+            description="Monthly core living burn plus TTM amortized CapEx accruals (spend_tier = capex_amortized / amortize_months).",
+            grid_pos={"h": 4, "w": 6, "x": 12, "y": 0},
+            thresholds=[
+                {"color": "green", "value": None},
+                {"color": "yellow", "value": 6500},
+                {"color": "red", "value": 9000},
+            ],
+            sql=f"""
+WITH {ANCHOR_CTE},
+core AS (
+  SELECT
+    COALESCE(-SUM(t.amount) / 100.0, 0.0) * (30.4375 / MAX(1.0, {lookback_real})) AS core_mo
+  FROM transactions t
+  JOIN accounts a ON t.acct = a.id
+  JOIN meta_categories mc ON t.category = mc.category_id
+  LEFT JOIN payees p ON t.description = p.id
+  CROSS JOIN anchor_dt ad
+  WHERE {SPLIT_TX_GUARD}
+    AND COALESCE(a.tombstone, 0) = 0
+    AND COALESCE(a.offbudget, 0) = 0
+    AND {NON_TRANSFER_GUARD}
+    AND mc.is_income = 0
+    AND mc.include_in_core_burn = 1
+    AND {own_mc}
+    AND {tier_filter}
+    AND {grp_filter}
+    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || ({lookback} - 1) || ' day')) AS INTEGER)
+    AND t.date <= ad.max_d
+),
+capex AS (
+  SELECT
+    COALESCE(SUM(MAX(0.0, (-t.amount / 100.0)) / MAX(1.0, CAST(COALESCE(mc.amortize_months, 60) AS REAL))), 0.0) AS capex_mo
+  FROM transactions t
+  JOIN accounts a ON t.acct = a.id
+  JOIN meta_categories mc ON t.category = mc.category_id
+  LEFT JOIN payees p ON t.description = p.id
+  CROSS JOIN anchor_dt ad
+  WHERE {SPLIT_TX_GUARD}
+    AND COALESCE(a.tombstone, 0) = 0
+    AND COALESCE(a.offbudget, 0) = 0
+    AND {NON_TRANSFER_GUARD}
+    AND mc.spend_tier = 'capex_amortized'
+    AND {own_mc}
+    AND {grp_filter}
+    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)
+    AND t.date <= ad.max_d
+)
+SELECT ROUND(core.core_mo + capex.capex_mo, 2) AS "All-In Monthly Cost"
+FROM core, capex
+""",
+        ),
+        # 4. Yearly Core Spend (TTM Net of Refunds)
+        stat_panel(
+            panel_id=204,
+            title="Yearly Core Spend (TTM Net)",
+            description="Trailing 365-day net core living spend (net of merchant returns and reimbursements).",
+            grid_pos={"h": 4, "w": 6, "x": 18, "y": 0},
+            thresholds=[
+                {"color": "green", "value": None},
+                {"color": "yellow", "value": 72000},
+                {"color": "red", "value": 96000},
+            ],
+            sql=f"""
+WITH {ANCHOR_CTE}
+SELECT
+  ROUND(COALESCE(-SUM(t.amount) / 100.0, 0.0), 2) AS "TTM Core Spend"
+FROM transactions t
+JOIN accounts a ON t.acct = a.id
+JOIN meta_categories mc ON t.category = mc.category_id
+LEFT JOIN payees p ON t.description = p.id
+CROSS JOIN anchor_dt ad
+WHERE {SPLIT_TX_GUARD}
+  AND COALESCE(a.tombstone, 0) = 0
+  AND COALESCE(a.offbudget, 0) = 0
+  AND {NON_TRANSFER_GUARD}
+  AND mc.is_income = 0
+  AND mc.include_in_core_burn = 1
+  AND {own_mc}
+  AND {tier_filter}
+  AND {grp_filter}
+  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)
+  AND t.date <= ad.max_d
+""",
+        ),
+        # 5. 12-Month Income vs Core Spend vs Net Savings Trend
+        timeseries_panel(
+            panel_id=205,
+            title="12-Month Cash Flow Trend (Income vs Core Burn vs Surplus)",
+            description="Monthly on-budget net income, net core living burn, and cash surplus over the trailing 12 months anchored to MAX(t.date).",
+            grid_pos={"h": 8, "w": 12, "x": 0, "y": 4},
+            sql=f"""
+WITH {ANCHOR_CTE},
+monthly AS (
+  SELECT
+    substr(CAST(t.date AS TEXT), 1, 4) || '-' || substr(CAST(t.date AS TEXT), 5, 2) || '-01' AS m_iso,
+    SUM(CASE WHEN mc.is_income = 1 THEN t.amount ELSE 0 END) / 100.0 AS income_usd,
+    -SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND {tier_filter} AND {grp_filter} THEN t.amount ELSE 0 END) / 100.0 AS core_usd
+  FROM transactions t
+  JOIN accounts a ON t.acct = a.id
+  JOIN meta_categories mc ON t.category = mc.category_id
+  LEFT JOIN payees p ON t.description = p.id
+  CROSS JOIN anchor_dt ad
+  WHERE {SPLIT_TX_GUARD}
+    AND COALESCE(a.tombstone, 0) = 0
+    AND COALESCE(a.offbudget, 0) = 0
+    AND {NON_TRANSFER_GUARD}
+    AND {own_mc}
+    AND t.date >= CAST(strftime('%Y%m01', date(ad.max_iso, '-11 month')) AS INTEGER)
+    AND t.date <= ad.max_d
+  GROUP BY 1
+)
+SELECT
+  CAST(strftime('%s', m_iso) AS INTEGER) AS time,
+  ROUND(income_usd, 2) AS "Net Income ($)",
+  ROUND(core_usd, 2) AS "Core Living Spend ($)",
+  ROUND(income_usd - core_usd, 2) AS "Monthly Surplus ($)"
+FROM monthly
+ORDER BY time ASC
+""",
+            overrides=[
+                {"matcher": {"id": "byName", "options": "Net Income ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "green", "mode": "fixed"}}]},
+                {"matcher": {"id": "byName", "options": "Core Living Spend ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "orange", "mode": "fixed"}}]},
+                {"matcher": {"id": "byName", "options": "Monthly Surplus ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "blue", "mode": "fixed"}}]},
+            ],
+        ),
+        # 6. Cumulative Anchor-Month Spend Velocity vs 3M Pace & Budget
+        timeseries_panel(
+            panel_id=206,
+            title="Anchor-Month Cumulative Spend Velocity vs 3M Pace & Budget",
+            description="Cumulative daily core living spend in the latest data month compared against the 3-month trailing pace and linear monthly budget envelope.",
+            grid_pos={"h": 8, "w": 12, "x": 12, "y": 4},
+            sql=f"""
+WITH RECURSIVE {ANCHOR_CTE},
+month_info AS (
+  SELECT
+    date(ad.max_iso, 'start of month') AS month_start,
+    CAST(strftime('%d', date(ad.max_iso, 'start of month', '+1 month', '-1 day')) AS INTEGER) AS total_days,
+    CAST(strftime('%d', ad.max_iso) AS INTEGER) AS anchor_day
+  FROM anchor_dt ad
+),
+days(d) AS (
+  SELECT 1 UNION ALL SELECT d + 1 FROM days WHERE d < (SELECT total_days FROM month_info)
+),
+curr_m AS (
+  SELECT
+    CAST(substr(CAST(t.date AS TEXT), 7, 2) AS INTEGER) AS day_num,
+    -SUM(t.amount) / 100.0 AS daily_spend
+  FROM transactions t
+  JOIN accounts a ON t.acct = a.id
+  JOIN meta_categories mc ON t.category = mc.category_id
+  LEFT JOIN payees p ON t.description = p.id
+  CROSS JOIN anchor_dt ad
+  WHERE {SPLIT_TX_GUARD}
+    AND COALESCE(a.tombstone, 0) = 0
+    AND COALESCE(a.offbudget, 0) = 0
+    AND {NON_TRANSFER_GUARD}
+    AND mc.is_income = 0
+    AND mc.include_in_core_burn = 1
+    AND {own_mc}
+    AND {tier_filter}
+    AND {grp_filter}
+    AND CAST(substr(CAST(t.date AS TEXT), 1, 6) AS INTEGER) = ad.max_month
+  GROUP BY day_num
+),
+prior_3m AS (
+  SELECT
+    CAST(substr(CAST(t.date AS TEXT), 7, 2) AS INTEGER) AS day_num,
+    (-SUM(t.amount) / 100.0) / 3.0 AS avg_daily
+  FROM transactions t
+  JOIN accounts a ON t.acct = a.id
+  JOIN meta_categories mc ON t.category = mc.category_id
+  LEFT JOIN payees p ON t.description = p.id
+  CROSS JOIN anchor_dt ad
+  WHERE {SPLIT_TX_GUARD}
+    AND COALESCE(a.tombstone, 0) = 0
+    AND COALESCE(a.offbudget, 0) = 0
+    AND {NON_TRANSFER_GUARD}
+    AND mc.is_income = 0
+    AND mc.include_in_core_burn = 1
+    AND {own_mc}
+    AND {tier_filter}
+    AND {grp_filter}
+    AND t.date >= CAST(strftime('%Y%m01', date(ad.max_iso, 'start of month', '-3 month')) AS INTEGER)
+    AND t.date < CAST(strftime('%Y%m01', date(ad.max_iso, 'start of month')) AS INTEGER)
+  GROUP BY day_num
+),
+budget_cap AS (
+  SELECT COALESCE(SUM(zb.amount) / 100.0, 0.0) AS monthly_limit
+  FROM zero_budgets zb
+  JOIN meta_categories mc ON zb.category = mc.category_id
+  CROSS JOIN anchor_dt ad
+  WHERE zb.month = ad.max_month
+    AND mc.include_in_core_burn = 1
+    AND {own_mc}
+    AND {tier_filter}
+    AND {grp_filter}
+)
+SELECT
+  CAST(strftime('%s', date(mi.month_start, '+' || (d - 1) || ' days')) AS INTEGER) AS time,
+  CASE WHEN d <= mi.anchor_day THEN ROUND(COALESCE((SELECT SUM(daily_spend) FROM curr_m WHERE day_num <= d), 0.0), 2) ELSE NULL END AS "Current Month Spend ($)",
+  ROUND(COALESCE((SELECT SUM(avg_daily) FROM prior_3m WHERE day_num <= d), 0.0), 2) AS "3M Trailing Pace ($)",
+  ROUND((SELECT monthly_limit FROM budget_cap) * (d * 1.0 / mi.total_days), 2) AS "Linear Budget Envelope ($)"
+FROM days
+CROSS JOIN month_info mi
+ORDER BY d ASC
+""",
+            overrides=[
+                {"matcher": {"id": "byName", "options": "Current Month Spend ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "blue", "mode": "fixed"}}, {"id": "custom.lineWidth", "value": 3}]},
+                {"matcher": {"id": "byName", "options": "3M Trailing Pace ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "yellow", "mode": "fixed"}}]},
+                {"matcher": {"id": "byName", "options": "Linear Budget Envelope ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "red", "mode": "fixed"}}, {"id": "custom.lineStyle", "value": {"dash": [8, 8]}}]},
+            ],
+        ),
+        # 7. Actual Budget Envelope Health (True Carryover Rollovers)
+        table_panel(
+            panel_id=207,
+            title="Actual Budget Envelope Health (With True Carryover Rollovers)",
+            description="True Actual envelope balances from v_envelope_balances (Carry-In + Budgeted + Net Activity = Available) for the latest data month.",
+            grid_pos={"h": 8, "w": 14, "x": 0, "y": 12},
+            sql=f"""
+WITH {ANCHOR_CTE}
+SELECT
+  eb.group_name AS "Group",
+  eb.category_name AS "Category",
+  eb.spend_tier AS "Spend Tier",
+  eb.carry_in_usd AS "Carry-In ($)",
+  eb.budgeted_usd AS "Budgeted ($)",
+  eb.activity_usd AS "Net Activity ($)",
+  eb.available_usd AS "Available ($)",
+  CASE
+    WHEN eb.available_usd < -0.01 THEN '🔴 Deficit'
+    WHEN eb.available_usd < 50.0 AND eb.budgeted_usd > 0 THEN '🟡 Tight'
+    ELSE '🟢 Funded'
+  END AS "Envelope Status"
+FROM v_envelope_balances eb
+JOIN meta_categories mc ON mc.category_id = eb.category_id
+CROSS JOIN anchor_dt ad
+WHERE eb.month = ad.max_month
+  AND mc.is_hidden = 0
+  AND {own_mc}
+  AND {tier_filter}
+  AND {grp_filter}
+  AND (ABS(eb.carry_in_usd) > 0.01 OR ABS(eb.budgeted_usd) > 0.01 OR ABS(eb.activity_usd) > 0.01)
+ORDER BY eb.available_usd ASC
+""",
+            overrides=[
+                unit_override("Carry-In ($)", "currencyUSD"),
+                unit_override("Budgeted ($)", "currencyUSD"),
+                unit_override("Net Activity ($)", "currencyUSD"),
+                {
+                    "matcher": {"id": "byName", "options": "Available ($)"},
+                    "properties": [
+                        {"id": "unit", "value": "currencyUSD"},
+                        {"id": "color", "value": {"mode": "thresholds"}},
+                        {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "red", "value": None}, {"color": "yellow", "value": 0}, {"color": "green", "value": 50}]}},
+                    ],
+                },
+                {"matcher": {"id": "byName", "options": "Envelope Status"}, "properties": [{"id": "custom.align", "value": "center"}]},
+            ],
+        ),
+        # 8. Spend Split by Tier (meta_categories.spend_tier)
+        pie_panel(
+            panel_id=208,
+            title="Net Spend by Tier (Selected Lookback)",
+            description="Net-of-refunds operating spend broken down by canonical meta_categories.spend_tier.",
+            grid_pos={"h": 8, "w": 10, "x": 14, "y": 12},
+            sql=f"""
+WITH {ANCHOR_CTE}
+SELECT
+  mc.spend_tier AS "Spend Tier",
+  ROUND(-SUM(t.amount) / 100.0, 2) AS "Net Spend ($)"
+FROM transactions t
+JOIN accounts a ON t.acct = a.id
+JOIN meta_categories mc ON t.category = mc.category_id
+LEFT JOIN payees p ON t.description = p.id
+CROSS JOIN anchor_dt ad
+WHERE {SPLIT_TX_GUARD}
+  AND COALESCE(a.tombstone, 0) = 0
+  AND COALESCE(a.offbudget, 0) = 0
+  AND {NON_TRANSFER_GUARD}
+  AND mc.is_income = 0
+  AND mc.spend_tier NOT IN ('savings_transfer', 'ignore')
+  AND {own_mc}
+  AND {tier_filter}
+  AND {grp_filter}
+  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || ({lookback} - 1) || ' day')) AS INTEGER)
+  AND t.date <= ad.max_d
+GROUP BY mc.spend_tier
+HAVING -SUM(t.amount) > 0
+ORDER BY 2 DESC
+""",
+        ),
+        # 9. Transaction Z-Score Outlier Radar
+        table_panel(
+            panel_id=209,
+            title="Transaction Z-Score Outlier Radar (Z >= 2.0)",
+            description="Flags unusually large charges (Z >= 2.0 above trailing 180-day category mean) to catch double-billing, stealth price hikes, or miscategorized items.",
+            grid_pos={"h": 8, "w": 14, "x": 0, "y": 20},
+            sql=f"""
+WITH {ANCHOR_CTE},
+stats AS (
+  SELECT
+    t.category,
+    AVG(-t.amount / 100.0) AS avg_amt,
+    SQRT(MAX(1.0, AVG((-t.amount / 100.0) * (-t.amount / 100.0)) - (AVG(-t.amount / 100.0) * AVG(-t.amount / 100.0)))) AS std_amt
+  FROM transactions t
+  JOIN accounts a ON t.acct = a.id
+  JOIN meta_categories mc ON t.category = mc.category_id
+  LEFT JOIN payees p ON t.description = p.id
+  CROSS JOIN anchor_dt ad
+  WHERE {SPLIT_TX_GUARD}
+    AND COALESCE(a.tombstone, 0) = 0
+    AND COALESCE(a.offbudget, 0) = 0
+    AND {NON_TRANSFER_GUARD}
+    AND mc.is_income = 0
+    AND mc.spend_tier NOT IN ('savings_transfer', 'ignore')
+    AND t.amount < 0
+    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-179 day')) AS INTEGER)
+    AND t.date <= ad.max_d
+  GROUP BY t.category
+  HAVING COUNT(*) >= 4
+)
+SELECT
+  substr(CAST(t.date AS TEXT), 1, 4) || '-' || substr(CAST(t.date AS TEXT), 5, 2) || '-' || substr(CAST(t.date AS TEXT), 7, 2) AS "Date",
+  COALESCE(NULLIF(p.name, ''), NULLIF(t.imported_description, ''), 'Unknown Payee') AS "Payee",
+  mc.category_name AS "Category",
+  ROUND(-t.amount / 100.0, 2) AS "Amount ($)",
+  ROUND(s.avg_amt, 2) AS "Category Mean ($)",
+  ROUND(((-t.amount / 100.0) - s.avg_amt) / s.std_amt, 2) AS "Z-Score",
+  CASE
+    WHEN ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 3.5 THEN '🔴 Extreme'
+    WHEN ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 2.5 THEN '🟠 High'
+    ELSE '🟡 Spike'
+  END AS "Severity"
+FROM transactions t
+JOIN accounts a ON t.acct = a.id
+JOIN meta_categories mc ON t.category = mc.category_id
+JOIN stats s ON t.category = s.category
+LEFT JOIN payees p ON t.description = p.id
+CROSS JOIN anchor_dt ad
+WHERE {SPLIT_TX_GUARD}
+  AND COALESCE(a.tombstone, 0) = 0
+  AND COALESCE(a.offbudget, 0) = 0
+  AND {NON_TRANSFER_GUARD}
+  AND mc.is_income = 0
+  AND t.amount < 0
+  AND {own_mc}
+  AND {tier_filter}
+  AND {grp_filter}
+  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || ({lookback} - 1) || ' day')) AS INTEGER)
+  AND t.date <= ad.max_d
+  AND ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 2.0
+ORDER BY "Z-Score" DESC
+LIMIT 20
+""",
+            overrides=[
+                unit_override("Amount ($)", "currencyUSD"),
+                unit_override("Category Mean ($)", "currencyUSD"),
+                {"matcher": {"id": "byName", "options": "Severity"}, "properties": [{"id": "custom.align", "value": "center"}]},
+            ],
+        ),
+        # 10. Category Spend Volatility Index (CV)
+        bargauge_panel(
+            panel_id=210,
+            title="Category Spend Volatility Index (CV = StdDev / Mean)",
+            description="Predictability score over the selected Lookback Days. High CV (>1.0) categories benefit from dedicated Actual rollover sinking funds.",
+            grid_pos={"h": 8, "w": 10, "x": 14, "y": 20},
+            unit="none",
+            min_val=0,
+            max_val=3.5,
+            thresholds=[
+                {"color": "green", "value": None},
+                {"color": "yellow", "value": 0.8},
+                {"color": "red", "value": 1.5},
+            ],
+            sql=f"""
+WITH {ANCHOR_CTE}
+SELECT
+  mc.category_name AS "Category",
+  ROUND(
+    SQRT(MAX(0.01, AVG((-t.amount/100.0)*(-t.amount/100.0)) - (AVG(-t.amount/100.0)*AVG(-t.amount/100.0))))
+    / MAX(1.0, AVG(-t.amount/100.0)),
+    2
+  ) AS "Volatility (CV)"
+FROM transactions t
+JOIN accounts a ON t.acct = a.id
+JOIN meta_categories mc ON t.category = mc.category_id
+LEFT JOIN payees p ON t.description = p.id
+CROSS JOIN anchor_dt ad
+WHERE {SPLIT_TX_GUARD}
+  AND COALESCE(a.tombstone, 0) = 0
+  AND COALESCE(a.offbudget, 0) = 0
+  AND {NON_TRANSFER_GUARD}
+  AND mc.is_income = 0
+  AND mc.include_in_core_burn = 1
+  AND t.amount < 0
+  AND {own_mc}
+  AND {tier_filter}
+  AND {grp_filter}
+  AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || ({lookback} - 1) || ' day')) AS INTEGER)
+  AND t.date <= ad.max_d
+GROUP BY mc.category_id, mc.category_name
+HAVING COUNT(*) >= 3
+ORDER BY "Volatility (CV)" DESC
+LIMIT 12
+""",
+        ),
+    ]
+
+    variables = [
+        var_custom(
+            name="lookback_days",
+            label="Lookback Days",
+            options=[("30d", "30"), ("60d", "60"), ("90d", "90"), ("180d", "180"), ("365d", "365")],
+            default_value="90",
+        ),
+        var_owner(),
+        var_custom(
+            name="spend_tier",
+            label="Spend Tier",
+            options=[
+                ("All", "all"),
+                ("Need Fixed", "need_fixed"),
+                ("Need Variable", "need_variable"),
+                ("Discretionary Want", "want_discretionary"),
+                ("CapEx Amortized", "capex_amortized"),
+                ("Debt Service", "debt_service"),
+            ],
+            default_value="all",
+        ),
+        var_query_single(
+            name="category_group",
+            label="Category Group",
+            sql="SELECT name FROM category_groups WHERE COALESCE(tombstone, 0) = 0 AND COALESCE(is_income, 0) = 0 ORDER BY name ASC",
+        ),
+    ]
+
+    return make_dashboard(
+        uid="fin-02-cashflow",
+        title="02 · Cash Flow, Budgeting & Spend Intelligence",
+        description="Operational cash flow control: monthly/yearly net spend, CapEx amortization, 12-month trend, MTD spend velocity, true Actual rollover envelopes, Z-score anomalies, and volatility.",
+        panels=panels,
+        variables=variables,
+        extra_tags=["cashflow", "budget"],
+    )

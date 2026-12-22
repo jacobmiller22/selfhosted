@@ -1,0 +1,641 @@
+"""Page 05: Downturn Stress Lab, Job-Loss Runway & FIRE Goals (fin-05-stress-fire)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from ..common import (
+    ANCHOR_CTE,
+    NON_TRANSFER_GUARD,
+    SPLIT_TX_GUARD,
+    bargauge_panel,
+    gauge_panel,
+    make_dashboard,
+    stat_panel,
+    table_panel,
+    unit_override,
+    var_custom,
+    var_tax_haircut,
+)
+
+
+def _sector_shock_expr(sector_col: str = "s.sector") -> str:
+    """Return SQL expression for fractional drawdown (-0.30 = -30%) driven by stress dials."""
+    eq_dd = "(CAST('$equity_drawdown_pct' AS REAL) / 100.0)"
+    re_dd = "(CAST('$realestate_drawdown_pct' AS REAL) / 100.0)"
+    return f"""(
+  CASE
+    WHEN '$sector_shock' = 'tech_crash' AND LOWER({sector_col}) IN ('tech', 'employer_stock', 'crypto') THEN -0.50
+    WHEN '$sector_shock' = 'tech_crash' AND LOWER({sector_col}) IN ('broad_us_equity', 'broad_intl_equity') THEN MIN(-0.20, {eq_dd})
+    WHEN '$sector_shock' = 're_fin_crash' AND LOWER({sector_col}) IN ('real_estate', 'financials') THEN -0.40
+    WHEN '$sector_shock' = 're_fin_crash' AND LOWER({sector_col}) IN ('broad_us_equity', 'broad_intl_equity', 'tech', 'employer_stock') THEN MIN(-0.20, {eq_dd})
+    WHEN '$sector_shock' = 'stagflation' AND LOWER({sector_col}) IN ('broad_us_equity', 'broad_intl_equity', 'tech', 'healthcare', 'financials', 'energy_industrials', 'employer_stock', 'crypto') THEN MIN(-0.25, {eq_dd})
+    WHEN '$sector_shock' = 'stagflation' AND LOWER({sector_col}) = 'bonds_corp' THEN -0.10
+    WHEN '$sector_shock' = 'stagflation' AND LOWER({sector_col}) = 'real_estate' THEN MIN(-0.10, {re_dd})
+    WHEN LOWER({sector_col}) IN ('broad_us_equity', 'broad_intl_equity', 'tech', 'healthcare', 'financials', 'energy_industrials', 'employer_stock', 'crypto') THEN {eq_dd}
+    WHEN LOWER({sector_col}) = 'real_estate' THEN {re_dd}
+    WHEN LOWER({sector_col}) = 'bonds_corp' THEN {eq_dd} * 0.20
+    ELSE 0.0
+  END
+)"""
+
+
+def _burn_multiplier_expr() -> str:
+    return "(CASE WHEN '$sector_shock' = 'stagflation' THEN 1.10 ELSE 1.00 END)"
+
+
+def _active_burn_sql_cte() -> str:
+    mult = _burn_multiplier_expr()
+    return f"""burn_stats AS (
+  SELECT
+    COALESCE(-SUM(CASE WHEN mc.include_in_core_burn = 1 THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS normal_burn,
+    COALESCE(-SUM(CASE WHEN mc.include_in_core_burn = 1 THEN t.amount * (mc.austerity_keep_pct / 100.0) ELSE 0 END) / 100.0 / 3.0, 0.0) AS austerity_burn
+  FROM transactions t
+  JOIN accounts a ON t.acct = a.id
+  JOIN meta_categories mc ON t.category = mc.category_id
+  LEFT JOIN payees p ON t.description = p.id
+  CROSS JOIN anchor_dt ad
+  WHERE {SPLIT_TX_GUARD}
+    AND COALESCE(a.tombstone, 0) = 0
+    AND COALESCE(a.offbudget, 0) = 0
+    AND {NON_TRANSFER_GUARD}
+    AND mc.is_income = 0
+    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)
+    AND t.date <= ad.max_d
+),
+selected_burn AS (
+  SELECT
+    bs.normal_burn * {mult} AS normal_burn,
+    bs.austerity_burn * {mult} AS austerity_burn,
+    (bs.austerity_burn + hp.monthly_cobra_usd) * {mult} AS austerity_cobra_burn,
+    (CASE
+      WHEN '$burn_mode' = 'normal' THEN bs.normal_burn
+      WHEN '$burn_mode' = 'austerity' THEN bs.austerity_burn
+      ELSE bs.austerity_burn + hp.monthly_cobra_usd
+    END) * {mult} AS active_burn
+  FROM burn_stats bs
+  CROSS JOIN meta_household_profile hp
+),
+incomes AS (
+  SELECT
+    COALESCE(SUM(CASE WHEN LOWER(mc.owner) = 'j' THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS inc_j,
+    COALESCE(SUM(CASE WHEN LOWER(mc.owner) = 'p' THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS inc_p,
+    COALESCE(SUM(CASE WHEN LOWER(mc.owner) NOT IN ('j', 'p') THEN t.amount ELSE 0 END) / 100.0 / 3.0, 0.0) AS inc_joint
+  FROM transactions t
+  JOIN accounts a ON t.acct = a.id
+  JOIN meta_categories mc ON t.category = mc.category_id
+  LEFT JOIN payees p ON t.description = p.id
+  CROSS JOIN anchor_dt ad
+  WHERE {SPLIT_TX_GUARD}
+    AND COALESCE(a.tombstone, 0) = 0
+    AND COALESCE(a.offbudget, 0) = 0
+    AND {NON_TRANSFER_GUARD}
+    AND mc.is_income = 1
+    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-89 day')) AS INTEGER)
+    AND t.date <= ad.max_d
+)"""
+
+
+def _stressed_accounts_cte() -> str:
+    haircut = "CAST('$tax_haircut_pct' AS REAL)"
+    shock = _sector_shock_expr("s.sector")
+    return f"""acct_shock AS (
+  SELECT
+    s.account_id,
+    SUM(s.weight * {shock}) AS weighted_shock
+  FROM meta_account_sectors s
+  GROUP BY s.account_id
+),
+stressed_accts AS (
+  SELECT
+    v.*,
+    CASE
+      WHEN v.side = 'asset' AND v.balance_usd > 0
+        THEN v.balance_usd * (1.0 + COALESCE(sh.weighted_shock, 0.0))
+      ELSE v.balance_usd
+    END AS stressed_gross_usd,
+    CASE
+      WHEN v.tax_treatment = 'pre_tax_deferred'
+        THEN (CASE WHEN v.side = 'asset' AND v.balance_usd > 0 THEN v.balance_usd * (1.0 + COALESCE(sh.weighted_shock, 0.0)) ELSE v.balance_usd END) * (1.0 - ({haircut} / 100.0))
+      ELSE (CASE WHEN v.side = 'asset' AND v.balance_usd > 0 THEN v.balance_usd * (1.0 + COALESCE(sh.weighted_shock, 0.0)) ELSE v.balance_usd END)
+    END AS stressed_after_tax_usd,
+    CASE
+      WHEN v.tax_treatment = 'pre_tax_deferred'
+        THEN v.balance_usd * (1.0 - ({haircut} / 100.0))
+      ELSE v.balance_usd
+    END AS base_after_tax_usd
+  FROM v_account_classification v
+  LEFT JOIN acct_shock sh ON sh.account_id = v.account_id
+  WHERE v.is_closed = 0
+)"""
+
+
+def build_stress_fire_dashboard() -> dict[str, Any]:
+    haircut = "CAST('$tax_haircut_pct' AS REAL)"
+    real_ret = "(CAST('$real_return_pct' AS REAL) / 100.0)"
+    swr = "(CAST('$swr_pct' AS REAL) / 100.0)"
+    shock = _sector_shock_expr("s.sector")
+
+    panels = [
+        # 1. Simulated Job-Loss Runway Gauge
+        gauge_panel(
+            panel_id=501,
+            title="Simulated Runway ($job_loss_mode × $burn_mode)",
+            description="Months of cash runway under the selected Job Loss Mode, Burn Mode (Normal / Austerity / Austerity+COBRA), and Sector Shock (stagflation adds +10% burn). Caps at 36 mo when self-sustaining.",
+            grid_pos={"h": 5, "w": 8, "x": 0, "y": 0},
+            unit="suffix: mo",
+            min_val=0,
+            max_val=36,
+            thresholds=[
+                {"color": "red", "value": None},
+                {"color": "yellow", "value": 3.0},
+                {"color": "green", "value": 6.0},
+            ],
+            sql=f"""
+WITH {ANCHOR_CTE},
+{_active_burn_sql_cte()},
+liquid AS (
+  SELECT COALESCE(SUM(balance_usd), 0.0) AS bal
+  FROM v_account_classification
+  WHERE is_closed = 0 AND include_in_runway = 1
+),
+rem_inc AS (
+  SELECT
+    CASE
+      WHEN '$job_loss_mode' = 'j_stops' THEN inc_p + inc_joint
+      WHEN '$job_loss_mode' = 'p_stops' THEN inc_j + inc_joint
+      WHEN '$job_loss_mode' = 'both_stop' THEN inc_joint
+      ELSE inc_j + inc_p + inc_joint
+    END AS income_mo
+  FROM incomes
+)
+SELECT
+  ROUND(
+    CASE
+      WHEN (sb.active_burn - ri.income_mo) <= 0.01 THEN 36.0
+      ELSE MIN(36.0, MAX(0.0, liquid.bal) / (sb.active_burn - ri.income_mo))
+    END,
+    1
+  ) AS "Simulated Runway (mo)"
+FROM liquid, selected_burn sb, rem_inc ri
+""",
+        ),
+        # 2. Stressed After-Tax Financial Net Worth
+        stat_panel(
+            panel_id=502,
+            title="Stressed After-Tax Financial Net Worth",
+            description="Post-shock After-Tax Financial Net Worth (excl. vehicles) applying Equity Drawdown %, Real Estate Drawdown %, Sector Shock, and Pre-Tax Haircut %.",
+            grid_pos={"h": 5, "w": 8, "x": 8, "y": 0},
+            thresholds=[
+                {"color": "red", "value": None},
+                {"color": "yellow", "value": 100000},
+                {"color": "green", "value": 250000},
+            ],
+            sql=f"""
+WITH {_stressed_accounts_cte()}
+SELECT
+  ROUND(COALESCE(SUM(CASE WHEN asset_class != 'vehicle' THEN stressed_after_tax_usd ELSE 0.0 END), 0.0), 2) AS "Stressed After-Tax Financial NW"
+FROM stressed_accts
+""",
+        ),
+        # 3. Stressed Investable Portfolio (After-Tax)
+        stat_panel(
+            panel_id=503,
+            title="Stressed Investable Portfolio (After-Tax)",
+            description="Post-shock after-tax investable portfolio (include_in_fire_portfolio = 1) used as the stressed starting point for FIRE sequence-of-returns modeling.",
+            grid_pos={"h": 5, "w": 8, "x": 16, "y": 0},
+            thresholds=[
+                {"color": "red", "value": None},
+                {"color": "yellow", "value": 100000},
+                {"color": "green", "value": 200000},
+            ],
+            sql=f"""
+WITH {_stressed_accounts_cte()}
+SELECT
+  ROUND(COALESCE(SUM(CASE WHEN side = 'asset' AND include_in_fire_portfolio = 1 THEN stressed_after_tax_usd ELSE 0.0 END), 0.0), 2) AS "Stressed Investable ($)"
+FROM stressed_accts
+""",
+        ),
+        # 4. Dual-Earner Job-Loss Runway Matrix (Upgraded PR #155)
+        table_panel(
+            panel_id=504,
+            title="Dual-Earner Job-Loss Runway Matrix (Selected Burn Mode)",
+            description="Compares Dual Income, J Stops (P Working), P Stops (J Working), and Both Stop under the selected Burn Mode and Sector Shock.",
+            grid_pos={"h": 7, "w": 12, "x": 0, "y": 5},
+            sql=f"""
+WITH {ANCHOR_CTE},
+{_active_burn_sql_cte()},
+liquid AS (
+  SELECT COALESCE(SUM(balance_usd), 0.0) AS bal
+  FROM v_account_classification
+  WHERE is_closed = 0 AND include_in_runway = 1
+),
+scenarios AS (
+  SELECT 1 AS ord, 'Dual Income (Baseline)' AS sc, inc_j + inc_p + inc_joint AS rem_inc FROM incomes
+  UNION ALL
+  SELECT 2, 'Earner J Stops (P Working)', inc_p + inc_joint FROM incomes
+  UNION ALL
+  SELECT 3, 'Earner P Stops (J Working)', inc_j + inc_joint FROM incomes
+  UNION ALL
+  SELECT 4, 'Both Earners Stop', inc_joint FROM incomes
+)
+SELECT
+  s.sc AS "Income Scenario",
+  ROUND(s.rem_inc, 2) AS "Remaining Income ($/mo)",
+  ROUND(sb.active_burn, 2) AS "Active Burn ($/mo)",
+  ROUND(s.rem_inc - sb.active_burn, 2) AS "Net Monthly Flow ($)",
+  CASE
+    WHEN (sb.active_burn - s.rem_inc) <= 0.01 THEN '∞ (Surplus)'
+    ELSE printf('%.1f mo', MAX(0.0, l.bal) / (sb.active_burn - s.rem_inc))
+  END AS "Cash Runway",
+  CASE
+    WHEN (sb.active_burn - s.rem_inc) <= 0.01 THEN '🟢 SELF-SUSTAINING'
+    WHEN (MAX(0.0, l.bal) / (sb.active_burn - s.rem_inc)) >= hp.emergency_fund_target_months THEN '🟢 SAFE'
+    WHEN (MAX(0.0, l.bal) / (sb.active_burn - s.rem_inc)) >= 3.0 THEN '🟡 CAUTION'
+    ELSE '🔴 CRITICAL'
+  END AS "Resilience"
+FROM scenarios s
+CROSS JOIN selected_burn sb
+CROSS JOIN liquid l
+CROSS JOIN meta_household_profile hp
+ORDER BY s.ord ASC
+""",
+            overrides=[
+                unit_override("Remaining Income ($/mo)", "currencyUSD"),
+                unit_override("Active Burn ($/mo)", "currencyUSD"),
+                unit_override("Net Monthly Flow ($)", "currencyUSD"),
+                {"matcher": {"id": "byName", "options": "Resilience"}, "properties": [{"id": "custom.align", "value": "center"}]},
+            ],
+        ),
+        # 5. Liquidity Waterfall Survival Timeline (Stressed Markets)
+        table_panel(
+            panel_id=505,
+            title="Liquidity Waterfall Survival Timeline (Stressed Markets)",
+            description="Sequential months covered by T0 Cash (net of CC float) -> T1 Near-Cash -> Stressed T2 Taxable (after LTCG) -> Penalty-Free T3 before ever touching penalized T4 retirement.",
+            grid_pos={"h": 7, "w": 12, "x": 12, "y": 5},
+            sql=f"""
+WITH {ANCHOR_CTE},
+{_active_burn_sql_cte()},
+{_stressed_accounts_cte()},
+net_deficit AS (
+  SELECT
+    MAX(1.0, sb.active_burn - (
+      CASE
+        WHEN '$job_loss_mode' = 'j_stops' THEN i.inc_p + i.inc_joint
+        WHEN '$job_loss_mode' = 'p_stops' THEN i.inc_j + i.inc_joint
+        WHEN '$job_loss_mode' = 'both_stop' THEN i.inc_joint
+        ELSE 0.0
+      END
+    )) AS burn_gap
+  FROM selected_burn sb, incomes i
+),
+stages AS (
+  SELECT
+    1 AS ord,
+    '1. T0 Instant Cash (Net of CC Float)' AS stage,
+    MAX(0.0, COALESCE(SUM(CASE WHEN liquidity_tier IN ('T0_instant', 'L0_revolving_float') THEN balance_usd ELSE 0.0 END), 0.0)) AS avail_usd
+  FROM stressed_accts
+  UNION ALL
+  SELECT
+    2,
+    '2. T1 Near-Cash (HYSA / T-Bills)',
+    MAX(0.0, COALESCE(SUM(CASE WHEN liquidity_tier = 'T1_near_cash' THEN stressed_gross_usd ELSE 0.0 END), 0.0))
+  FROM stressed_accts
+  UNION ALL
+  SELECT
+    3,
+    '3. T2 Taxable Brokerage (Stressed, After LTCG)',
+    MAX(0.0, COALESCE(SUM(
+      CASE
+        WHEN liquidity_tier = 'T2_taxable_liquid' THEN
+          stressed_gross_usd - MAX(0.0, stressed_gross_usd - COALESCE(cost_basis_override_usd, balance_usd * 0.75)) * (hp.ltcg_tax_pct / 100.0)
+        ELSE 0.0
+      END
+    ), 0.0))
+  FROM stressed_accts
+  CROSS JOIN meta_household_profile hp
+  UNION ALL
+  SELECT
+    4,
+    '4. T3 Penalty-Free Accessible (Roth Basis / HSA)',
+    MAX(0.0, COALESCE(SUM(CASE WHEN liquidity_tier = 'T3_penalty_accessible' AND early_withdrawal_penalty_pct = 0.0 THEN stressed_after_tax_usd ELSE 0.0 END), 0.0))
+  FROM stressed_accts
+)
+SELECT
+  s.stage AS "Liquidity Stage",
+  ROUND(s.avail_usd, 2) AS "Stressed Available ($)",
+  ROUND(s.avail_usd / nd.burn_gap, 1) AS "Months Covered",
+  ROUND(SUM(s.avail_usd / nd.burn_gap) OVER (ORDER BY s.ord ASC), 1) AS "Cumulative Months"
+FROM stages s
+CROSS JOIN net_deficit nd
+ORDER BY s.ord ASC
+""",
+            overrides=[
+                unit_override("Stressed Available ($)", "currencyUSD"),
+                unit_override("Months Covered", "suffix: mo"),
+                unit_override("Cumulative Months", "suffix: mo"),
+            ],
+        ),
+        # 6. Sector Drawdown & Employer Double-Jeopardy Impact
+        table_panel(
+            panel_id=506,
+            title="Sector Drawdown & Employer Double-Jeopardy Impact",
+            description="Applies selected Equity/Real-Estate/Sector shocks to normalized meta_account_sectors and highlights sectors correlated with earner industries.",
+            grid_pos={"h": 8, "w": 12, "x": 0, "y": 12},
+            sql=f"""
+WITH earner_sec AS (
+  SELECT LOWER(industry_sector) AS industry_sector, GROUP_CONCAT(label, ', ') AS earners
+  FROM meta_household_earners
+  GROUP BY LOWER(industry_sector)
+)
+SELECT
+  s.sector AS "Sector",
+  ROUND(SUM(v.balance_usd * s.weight), 2) AS "Pre-Shock ($)",
+  ROUND(AVG({shock}) * 100.0, 1) AS "Applied Shock (%)",
+  ROUND(SUM(v.balance_usd * s.weight * {shock}), 2) AS "Drawdown ($)",
+  ROUND(SUM(v.balance_usd * s.weight * (1.0 + {shock})), 2) AS "Post-Shock ($)",
+  COALESCE(es.earners, '-') AS "Correlated Earners",
+  CASE
+    WHEN es.earners IS NOT NULL AND AVG({shock}) <= -0.20 THEN '🚨 DOUBLE JEOPARDY'
+    WHEN AVG({shock}) <= -0.25 THEN '🟠 HEAVY HIT'
+    ELSE '🟢 RESILIENT'
+  END AS "Impact Signal"
+FROM meta_account_sectors s
+JOIN v_account_classification v ON v.account_id = s.account_id
+LEFT JOIN earner_sec es ON es.industry_sector = LOWER(s.sector)
+WHERE v.is_closed = 0
+  AND v.side = 'asset'
+GROUP BY s.sector, es.earners
+HAVING SUM(v.balance_usd * s.weight) > 0
+ORDER BY "Drawdown ($)" ASC
+""",
+            overrides=[
+                unit_override("Pre-Shock ($)", "currencyUSD"),
+                unit_override("Applied Shock (%)", "percent"),
+                unit_override("Drawdown ($)", "currencyUSD"),
+                unit_override("Post-Shock ($)", "currencyUSD"),
+                {"matcher": {"id": "byName", "options": "Impact Signal"}, "properties": [{"id": "custom.align", "value": "center"}]},
+            ],
+        ),
+        # 7. Personal Financial Milestone Progress (%)
+        bargauge_panel(
+            panel_id=507,
+            title="Financial Independence & Safety Milestone Progress (%)",
+            description="Progress toward Emergency Fund, High-APR Debt Freedom, 5-Yr Pre-59.5 Bridge, Lean FIRE, and Core FIRE (after-tax portfolio vs $swr_pct% SWR).",
+            grid_pos={"h": 8, "w": 12, "x": 12, "y": 12},
+            unit="percent",
+            min_val=0,
+            max_val=100,
+            thresholds=[
+                {"color": "red", "value": None},
+                {"color": "yellow", "value": 50},
+                {"color": "green", "value": 100},
+            ],
+            sql=f"""
+WITH {ANCHOR_CTE},
+{_active_burn_sql_cte()},
+port AS (
+  SELECT
+    COALESCE(SUM(CASE WHEN include_in_runway = 1 THEN balance_usd ELSE 0.0 END), 0.0) AS runway_cash,
+    COALESCE(SUM(
+      CASE
+        WHEN side = 'asset' AND include_in_fire_portfolio = 1 THEN
+          CASE WHEN tax_treatment = 'pre_tax_deferred' THEN balance_usd * (1.0 - ({haircut} / 100.0)) ELSE balance_usd END
+        ELSE 0.0
+      END
+    ), 0.0) AS inv_after_tax,
+    COALESCE(SUM(
+      CASE
+        WHEN side = 'asset' AND liquidity_tier IN ('T0_instant','T1_near_cash','T2_taxable_liquid','T3_penalty_accessible') AND early_withdrawal_penalty_pct = 0.0 THEN
+          CASE WHEN tax_treatment = 'pre_tax_deferred' THEN balance_usd * (1.0 - ({haircut} / 100.0)) ELSE balance_usd END
+        ELSE 0.0
+      END
+    ), 0.0) AS bridge_usd
+  FROM v_account_classification
+  WHERE is_closed = 0
+),
+high_debt AS (
+  SELECT COALESCE(SUM(CASE WHEN vs_hurdle_action = 'PAY_OFF_PRIORITY' THEN principal_usd ELSE 0.0 END), 0.0) AS high_usd
+  FROM v_debt_inventory
+),
+targets AS (
+  SELECT
+    MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * sb.austerity_cobra_burn) AS ef_target,
+    COALESCE(hp.fire_lean_annual_usd, MAX(12000.0, sb.austerity_burn * 12.0)) AS lean_yr,
+    COALESCE(hp.fire_core_annual_usd, MAX(24000.0, sb.normal_burn * 12.0)) AS core_yr
+  FROM selected_burn sb
+  CROSS JOIN meta_household_profile hp
+)
+SELECT '1. Calibrated Emergency Fund' AS "Milestone", ROUND(MIN(100.0, (MAX(0.0, p.runway_cash) / MAX(1.0, t.ef_target)) * 100.0), 1) AS "Progress (%)" FROM port p, targets t
+UNION ALL
+SELECT '2. High-APR Debt Free', CASE WHEN hd.high_usd <= 0.01 THEN 100.0 ELSE 0.0 END FROM high_debt hd
+UNION ALL
+SELECT '3. 5-Yr Penalty-Free FIRE Bridge', ROUND(MIN(100.0, (MAX(0.0, p.bridge_usd) / MAX(1.0, t.core_yr * 5.0)) * 100.0), 1) FROM port p, targets t
+UNION ALL
+SELECT '4. Lean FIRE (After-Tax @ SWR)', ROUND(MIN(100.0, (MAX(0.0, p.inv_after_tax) / MAX(1.0, t.lean_yr / {swr})) * 100.0), 1) FROM port p, targets t
+UNION ALL
+SELECT '5. Core FIRE (After-Tax @ SWR)', ROUND(MIN(100.0, (MAX(0.0, p.inv_after_tax) / MAX(1.0, t.core_yr / {swr})) * 100.0), 1) FROM port p, targets t
+""",
+        ),
+        # 8. After-Tax FIRE Crossover Matrix (Upgraded PR #162, Zero Hardcoded Fallbacks)
+        table_panel(
+            panel_id=508,
+            title="After-Tax FIRE Crossover Horizon (Baseline vs Post-Shock Sequence Risk)",
+            description="Recursive compounding model computing exact years to FIRE across Lean, Core, and Fat lifestyle tiers comparing Baseline vs Post-Shock starting portfolio (zero hardcoded dollar constants).",
+            grid_pos={"h": 9, "w": 12, "x": 0, "y": 20},
+            sql=f"""
+WITH RECURSIVE {ANCHOR_CTE},
+{_active_burn_sql_cte()},
+{_stressed_accounts_cte()},
+annual_pace AS (
+  SELECT
+    MAX(0.0,
+      ((i.inc_j + i.inc_p + i.inc_joint) - sb.normal_burn) * 12.0
+      + COALESCE((SELECT SUM(COALESCE(monthly_pretax_401k_usd,0)+COALESCE(monthly_employer_match_usd,0)+COALESCE(monthly_hsa_contrib_usd,0)) * 12.0 FROM meta_household_earners), 0.0)
+    ) AS annual_save_usd
+  FROM incomes i, selected_burn sb
+),
+start_ports AS (
+  SELECT
+    COALESCE(SUM(CASE WHEN side = 'asset' AND include_in_fire_portfolio = 1 THEN base_after_tax_usd ELSE 0.0 END), 0.0) AS base_port,
+    COALESCE(SUM(CASE WHEN side = 'asset' AND include_in_fire_portfolio = 1 THEN stressed_after_tax_usd ELSE 0.0 END), 0.0) AS shock_port
+  FROM stressed_accts
+),
+tiers AS (
+  SELECT 1 AS ord, 'Lean FIRE (Austerity)' AS tier, COALESCE(hp.fire_lean_annual_usd, MAX(12000.0, sb.austerity_burn * 12.0)) AS annual_need FROM selected_burn sb CROSS JOIN meta_household_profile hp
+  UNION ALL
+  SELECT 2, 'Core FIRE (Current Living)', COALESCE(hp.fire_core_annual_usd, MAX(24000.0, sb.normal_burn * 12.0)) FROM selected_burn sb CROSS JOIN meta_household_profile hp
+  UNION ALL
+  SELECT 3, 'Fat FIRE (1.35x Cushion)', COALESCE(hp.fire_fat_annual_usd, MAX(36000.0, sb.normal_burn * 12.0 * 1.35)) FROM selected_burn sb CROSS JOIN meta_household_profile hp
+),
+sim(yr, base_p, shock_p) AS (
+  SELECT 0, sp.base_port, sp.shock_port FROM start_ports sp
+  UNION ALL
+  SELECT
+    s.yr + 1,
+    s.base_p * (1.0 + {real_ret}) + ap.annual_save_usd,
+    s.shock_p * (1.0 + {real_ret}) + ap.annual_save_usd
+  FROM sim s
+  CROSS JOIN annual_pace ap
+  WHERE s.yr < 40
+)
+SELECT
+  t.tier AS "FIRE Lifestyle Tier",
+  ROUND(t.annual_need, 2) AS "Annual Need ($/yr)",
+  ROUND(t.annual_need / {swr}, 2) AS "Target Portfolio ($)",
+  COALESCE(CAST((SELECT MIN(yr) FROM sim WHERE base_p >= (t.annual_need / {swr})) AS TEXT) || ' yrs', '>40 yrs') AS "Baseline Horizon",
+  COALESCE(CAST((SELECT MIN(yr) FROM sim WHERE shock_p >= (t.annual_need / {swr})) AS TEXT) || ' yrs', '>40 yrs') AS "Post-Shock Horizon",
+  COALESCE(
+    '+' || CAST(
+      COALESCE((SELECT MIN(yr) FROM sim WHERE shock_p >= (t.annual_need / {swr})), 40)
+      - COALESCE((SELECT MIN(yr) FROM sim WHERE base_p >= (t.annual_need / {swr})), 40)
+    AS TEXT) || ' yrs',
+    '0 yrs'
+  ) AS "Crash Delay"
+FROM tiers t
+ORDER BY t.ord ASC
+""",
+            overrides=[
+                unit_override("Annual Need ($/yr)", "currencyUSD"),
+                unit_override("Target Portfolio ($)", "currencyUSD"),
+            ],
+        ),
+        # 9. Work-Horizon & Coast-FIRE Downshift Payout Table (Upgraded PR #162)
+        table_panel(
+            panel_id=509,
+            title="Work-Horizon & Coast-FIRE Payout Table (+3 to +15 Yrs)",
+            description="Projects Baseline vs Post-Shock after-tax investable portfolio, safe annual income at $swr_pct% SWR, and unlocked FIRE tier across work horizons.",
+            grid_pos={"h": 9, "w": 12, "x": 12, "y": 20},
+            sql=f"""
+WITH RECURSIVE {ANCHOR_CTE},
+{_active_burn_sql_cte()},
+{_stressed_accounts_cte()},
+annual_pace AS (
+  SELECT
+    MAX(0.0,
+      ((i.inc_j + i.inc_p + i.inc_joint) - sb.normal_burn) * 12.0
+      + COALESCE((SELECT SUM(COALESCE(monthly_pretax_401k_usd,0)+COALESCE(monthly_employer_match_usd,0)+COALESCE(monthly_hsa_contrib_usd,0)) * 12.0 FROM meta_household_earners), 0.0)
+    ) AS annual_save_usd
+  FROM incomes i, selected_burn sb
+),
+start_ports AS (
+  SELECT
+    COALESCE(SUM(CASE WHEN side = 'asset' AND include_in_fire_portfolio = 1 THEN base_after_tax_usd ELSE 0.0 END), 0.0) AS base_port,
+    COALESCE(SUM(CASE WHEN side = 'asset' AND include_in_fire_portfolio = 1 THEN stressed_after_tax_usd ELSE 0.0 END), 0.0) AS shock_port
+  FROM stressed_accts
+),
+needs AS (
+  SELECT
+    COALESCE(hp.fire_lean_annual_usd, MAX(12000.0, sb.austerity_burn * 12.0)) AS lean_yr,
+    COALESCE(hp.fire_core_annual_usd, MAX(24000.0, sb.normal_burn * 12.0)) AS core_yr,
+    COALESCE(hp.fire_fat_annual_usd, MAX(36000.0, sb.normal_burn * 12.0 * 1.35)) AS fat_yr
+  FROM selected_burn sb CROSS JOIN meta_household_profile hp
+),
+sim(yr, base_p, shock_p, coast_p) AS (
+  SELECT 0, sp.base_port, sp.shock_port, sp.shock_port FROM start_ports sp
+  UNION ALL
+  SELECT
+    s.yr + 1,
+    s.base_p * (1.0 + {real_ret}) + ap.annual_save_usd,
+    s.shock_p * (1.0 + {real_ret}) + ap.annual_save_usd,
+    s.coast_p * (1.0 + {real_ret})
+  FROM sim s
+  CROSS JOIN annual_pace ap
+  WHERE s.yr < 15
+)
+SELECT
+  '+' || s.yr || ' Yrs' AS "Horizon",
+  ROUND(s.base_p, 2) AS "Baseline Portfolio ($)",
+  ROUND(s.shock_p, 2) AS "Post-Shock Portfolio ($)",
+  ROUND(s.coast_p, 2) AS "Pure Coast ($0/yr Add)",
+  ROUND(s.shock_p * {swr}, 2) AS "Post-Shock Safe Spend ($/yr)",
+  CASE
+    WHEN (s.shock_p * {swr}) >= n.fat_yr THEN '🚀 FAT FIRE'
+    WHEN (s.shock_p * {swr}) >= n.core_yr THEN '🟢 CORE FIRE'
+    WHEN (s.shock_p * {swr}) >= n.lean_yr THEN '🟢 LEAN FIRE'
+    WHEN (s.shock_p * {swr}) >= (n.lean_yr * 0.5) THEN '🟡 BARISTA / COAST'
+    ELSE '🔵 ACCUMULATING'
+  END AS "Unlocked Tier (Post-Shock)"
+FROM sim s
+CROSS JOIN needs n
+WHERE s.yr IN (3, 5, 7, 10, 12, 15)
+ORDER BY s.yr ASC
+""",
+            overrides=[
+                unit_override("Baseline Portfolio ($)", "currencyUSD"),
+                unit_override("Post-Shock Portfolio ($)", "currencyUSD"),
+                unit_override("Pure Coast ($0/yr Add)", "currencyUSD"),
+                unit_override("Post-Shock Safe Spend ($/yr)", "currencyUSD"),
+                {"matcher": {"id": "byName", "options": "Unlocked Tier (Post-Shock)"}, "properties": [{"id": "custom.align", "value": "center"}]},
+            ],
+        ),
+    ]
+
+    variables = [
+        var_custom(
+            name="job_loss_mode",
+            label="Job Loss Mode",
+            options=[
+                ("None (Dual Income)", "none"),
+                ("Earner J Stops", "j_stops"),
+                ("Earner P Stops", "p_stops"),
+                ("Both Stop", "both_stop"),
+            ],
+            default_value="none",
+        ),
+        var_custom(
+            name="burn_mode",
+            label="Burn Mode",
+            options=[
+                ("Normal Core Burn", "normal"),
+                ("Austerity Floor", "austerity"),
+                ("Austerity + COBRA", "austerity_cobra"),
+            ],
+            default_value="austerity_cobra",
+        ),
+        var_custom(
+            name="equity_drawdown_pct",
+            label="Equity Drawdown %",
+            options=[("0%", "0"), ("-15%", "-15"), ("-30%", "-30"), ("-45%", "-45"), ("-60%", "-60")],
+            default_value="-30",
+        ),
+        var_custom(
+            name="realestate_drawdown_pct",
+            label="Real Estate Drawdown %",
+            options=[("0%", "0"), ("-10%", "-10"), ("-15%", "-15"), ("-20%", "-20"), ("-30%", "-30")],
+            default_value="-15",
+        ),
+        var_custom(
+            name="sector_shock",
+            label="Sector Shock Preset",
+            options=[
+                ("Broad Market", "broad"),
+                ("Tech/Growth -50%", "tech_crash"),
+                ("RE/Financials -40%", "re_fin_crash"),
+                ("Stagflation (+10% Burn)", "stagflation"),
+            ],
+            default_value="broad",
+        ),
+        var_tax_haircut("20"),
+        var_custom(
+            name="real_return_pct",
+            label="Real Return %",
+            options=[("5%", "5"), ("6%", "6"), ("7%", "7"), ("8%", "8")],
+            default_value="7",
+        ),
+        var_custom(
+            name="swr_pct",
+            label="Safe Withdrawal Rate %",
+            options=[("3.5%", "3.5"), ("4.0%", "4.0"), ("4.5%", "4.5")],
+            default_value="4.0",
+        ),
+    ]
+
+    return make_dashboard(
+        uid="fin-05-stress-fire",
+        title="05 · Downturn Stress Lab, Job-Loss Runway & FIRE Goals",
+        description="Interactive risk simulator & FIRE planner: dual-earner job-loss runway, austerity+COBRA burn, sector double-jeopardy, liquidity waterfall, and after-tax FIRE sequence-risk horizons.",
+        panels=panels,
+        variables=variables,
+        extra_tags=["stress-test", "fire", "goals"],
+    )

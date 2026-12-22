@@ -22,6 +22,14 @@ Dashboards placed in this directory are monitored and hot-reloaded by the Grafan
    - UID: `btcupdown-main`
    - Focus: Strategy leaderboard ranked by bankroll and net profit, bankroll time series, live open positions and watching state, trade tape with venue fee breakdown, 15m BTC cycle registry with Vixxy locks & Kalshi settlements, and BYOC live/dry-run action sink execution audit log. Allowed to Viewer role under folder RBAC.
 
+### Financial Intelligence Suite (`financial-intelligence/`, Editor/Admin RBAC Only):
+Generated deterministically via `python3 tools/grafana_finance/generate.py` (drift-checked in CI via `--check`), linked via the shared `fin-intel` top navigation bar, and powered by `actual-analytics-exporter`'s canonical `meta_*` tables and `v_*` SQLite views:
+1. **`01-executive-overview.json`** (`uid: fin-01-overview`) — Snapshot freshness & metadata health strip, Total Net Worth vs After-Tax Financial Net Worth (excl. vehicles), deployable runway cash, baseline runway gauge, true savings rate (incl. pre-tax), monthly FCF, liquidity & tax donuts, 100%-live Executive Health Scorecard, and 7-rung FOO capital allocation preview.
+2. **`02-cashflow-budgeting.json`** (`uid: fin-02-cashflow`) — Monthly/yearly net-of-refunds operating spend, amortized CapEx cost, 12-month cash flow trend, anchor-month cumulative spend velocity, true Actual Budget rollover envelope health (`v_envelope_balances`), spend-tier breakdown, Z-score outlier radar, and category volatility index.
+3. **`03-assets-liquidity-tax.json`** (`uid: fin-03-assets`) — Liquidity ladder (`T0_instant` through `T5_illiquid_physical`), tax-location efficiency matrix with interactive Pre-Tax Haircut %, monthly Net Worth & investable portfolio trajectory, normalized sector exposure (`meta_account_sectors`) with earner correlation flags, and global account directory with cost basis/gain tracking.
+4. **`04-debt-liabilities.json`** (`uid: fin-04-debt`) — Interest-bearing debt KPIs, weighted-average effective after-tax APR, monthly/annual interest burn, Credit Card Float (`L0`) vs T0 cash coverage, collateralized debt LTV, avalanche-ordered hurdle-rate verdict table (`$invest_hurdle_apr`), and interactive extra-payment amortization simulator (`$extra_monthly_payment`).
+5. **`05-stress-test-fire.json`** (`uid: fin-05-stress-fire`) — Interactive downturn stress lab (`$job_loss_mode`, `$burn_mode`, `$equity_drawdown_pct`, `$realestate_drawdown_pct`, `$sector_shock`, `$tax_haircut_pct`, `$real_return_pct`, `$swr_pct`), dual-earner job-loss runway matrix, stressed liquidity waterfall survival timeline, sector double-jeopardy impact, financial milestones, and after-tax FIRE crossover & coast-downshift payout horizons.
+
 ## Adding Custom Dashboards
 1. Build or customize a dashboard in the Grafana UI (`https://monitoring.cloud.jacobmiller22.com`).
 2. Export the dashboard JSON (**Dashboard Settings** -> **JSON Model** -> **Save to file**).
