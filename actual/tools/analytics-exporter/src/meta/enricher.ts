@@ -343,7 +343,13 @@ export function enrichAnalyticsSnapshot(
           fire_default_swr_pct REAL NOT NULL,
           fire_lean_annual_usd REAL,
           fire_core_annual_usd REAL,
-          fire_fat_annual_usd REAL
+          fire_fat_annual_usd REAL,
+          current_age REAL NOT NULL,
+          spouse_age REAL NOT NULL,
+          target_retirement_age REAL NOT NULL,
+          target_retirement_annual_spend_usd REAL,
+          annual_experience_budget_usd REAL NOT NULL,
+          primary_planning_lens TEXT NOT NULL
         );
 
         CREATE TABLE meta_household_earners (
@@ -392,8 +398,10 @@ export function enrichAnalyticsSnapshot(
           emergency_fund_target_months, emergency_fund_floor_usd, monthly_cobra_usd,
           high_apr_debt_hurdle_pct, hsa_family_limit_usd, ira_annual_limit_usd,
           fire_default_real_return_pct, fire_default_swr_pct,
-          fire_lean_annual_usd, fire_core_annual_usd, fire_fat_annual_usd
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          fire_lean_annual_usd, fire_core_annual_usd, fire_fat_annual_usd,
+          current_age, spouse_age, target_retirement_age,
+          target_retirement_annual_spend_usd, annual_experience_budget_usd, primary_planning_lens
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         householdConfigured,
         householdMeta.filing_status,
@@ -412,7 +420,13 @@ export function enrichAnalyticsSnapshot(
         householdMeta.fire_default_swr_pct,
         householdMeta.fire_lean_annual_usd ?? null,
         householdMeta.fire_core_annual_usd ?? null,
-        householdMeta.fire_fat_annual_usd ?? null
+        householdMeta.fire_fat_annual_usd ?? null,
+        householdMeta.current_age ?? 25,
+        householdMeta.spouse_age ?? 25,
+        householdMeta.target_retirement_age ?? 55,
+        householdMeta.target_retirement_annual_spend_usd ?? null,
+        householdMeta.annual_experience_budget_usd ?? 5000,
+        householdMeta.primary_planning_lens ?? "dollar_utility"
       );
 
       const insertEarner = db.prepare(
