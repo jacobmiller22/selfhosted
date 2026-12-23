@@ -363,6 +363,7 @@ class TestFinancialIntelligenceDashboardSuite(unittest.TestCase):
         "03-assets-liquidity-tax.json": "fin-03-assets",
         "04-debt-liabilities.json": "fin-04-debt",
         "05-stress-test-fire.json": "fin-05-stress-fire",
+        "06-life-strategy-lenses.json": "fin-06-lenses",
     }
 
     @classmethod
@@ -419,12 +420,18 @@ class TestFinancialIntelligenceDashboardSuite(unittest.TestCase):
             for p in panels:
                 desc = p.get("description", "")
                 self.assertTrue(len(desc) >= 20, f"{filename} panel '{p.get('title')}' missing concise tooltip")
+                if p.get("type") == "text":
+                    content = p.get("options", {}).get("content", "")
+                    self.assertTrue(len(content) >= 40, f"{filename} text panel '{p.get('title')}' missing markdown content")
+                    continue
                 targets = p.get("targets", [])
                 self.assertTrue(len(targets) >= 1, f"{filename} panel '{p.get('title')}' missing SQL target")
                 for t in targets:
                     self.assertIn("rawQueryText", t)
                     self.assertIn("queryText", t)
                     self.assertEqual(t["rawQueryText"], t["queryText"])
+                    self.assertNotIn("POWER(", t["rawQueryText"].upper(), f"{filename} panel '{p.get('title')}' must not use POWER()")
+                    self.assertNotIn("POW(", t["rawQueryText"].upper(), f"{filename} panel '{p.get('title')}' must not use POW()")
                     if p.get("type") == "timeseries":
                         self.assertIn("timeColumns", t)
                         self.assertIn("time", t["timeColumns"])
@@ -435,11 +442,19 @@ class TestFinancialIntelligenceDashboardSuite(unittest.TestCase):
                         f"{filename} panel '{p.get('title')}' must set reduceOptions.values = true",
                     )
                 if p.get("type") == "gauge":
-                    self.assertEqual(
-                        p.get("fieldConfig", {}).get("defaults", {}).get("unit"),
-                        "suffix: mo",
-                        f"{filename} gauge '{p.get('title')}' must use 'suffix: mo'",
-                    )
+                    unit = p.get("fieldConfig", {}).get("defaults", {}).get("unit")
+                    if "runway" in str(p.get("title", "")).lower():
+                        self.assertEqual(
+                            unit,
+                            "suffix: mo",
+                            f"{filename} runway gauge '{p.get('title')}' must use 'suffix: mo'",
+                        )
+                    else:
+                        self.assertIn(
+                            unit,
+                            ("suffix: mo", "percent"),
+                            f"{filename} gauge '{p.get('title')}' has unexpected unit '{unit}'",
+                        )
 
     def test_all_template_variables_are_wired_into_sql(self):
         for filename, d in self.dashboards.items():
@@ -475,7 +490,7 @@ class TestFinancialIntelligenceDashboardSuite(unittest.TestCase):
         fin_fixture._seed_enriched_views_and_meta(con, exported_epoch=1797940800)
         cur = con.cursor()
 
-        # Substitute every template variable with realistic values across all 5 dashboards
+        # Substitute every template variable with realistic values across all 6 dashboards
         var_subs = {
             "$owner": "all",
             "$tax_haircut_pct": "20",
@@ -491,8 +506,12 @@ class TestFinancialIntelligenceDashboardSuite(unittest.TestCase):
             "$equity_drawdown_pct": "-30",
             "$realestate_drawdown_pct": "-15",
             "$sector_shock": "tech_crash",
-            "$real_return_pct": "7",
+            "$real_return_pct": "6",
             "$swr_pct": "4.0",
+            "$current_age": "25",
+            "$target_retirement_age": "55",
+            "$retirement_annual_spend": "65000",
+            "$annual_experience_budget": "5000",
         }
 
         executed_queries = 0
@@ -522,8 +541,17 @@ class TestFinancialIntelligenceDashboardSuite(unittest.TestCase):
                         self.assertAlmostEqual(rows[0][0], 367500.0, places=2)
                     if filename == "01-executive-overview.json" and p.get("id") == 102:
                         self.assertAlmostEqual(rows[0][0], 47500.0, places=2)
+                    # Verify Page 06 Coast-FIRE & 4-Lens output structure
+                    if filename == "06-life-strategy-lenses.json" and p.get("id") == 606:
+                        self.assertEqual(len(rows), 4, "Page 06 panel 606 must return exactly 4 strategy lenses")
+                    if filename == "06-life-strategy-lenses.json" and p.get("id") == 607:
+                        self.assertEqual(len(rows), 5, "Page 06 panel 607 must return 5 retirement ages (45-65)")
+                    if filename == "06-life-strategy-lenses.json" and p.get("id") == 608:
+                        self.assertEqual(len(rows), 4, "Page 06 panel 608 must return 4 wealth trajectory lenses")
+                    if filename == "06-life-strategy-lenses.json" and p.get("id") == 609:
+                        self.assertEqual(len(rows), 4, "Page 06 panel 609 must return 4 tax hygiene checks")
 
-        self.assertGreaterEqual(executed_queries, 45, f"Expected >= 45 queries executed across 5 pages, got {executed_queries}")
+        self.assertGreaterEqual(executed_queries, 55, f"Expected >= 55 queries executed across 6 pages, got {executed_queries}")
         con.close()
 
 

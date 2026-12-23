@@ -122,7 +122,8 @@ Write the complete report to gitignored `.artifacts/financial-audit/<YYYY-MM-DD>
    - **Liquidity Waterfall Survival Path**: Exact months covered by `T0_instant` -> `T1_near_cash` -> stressed `T2_taxable_liquid` (after LTCG tax) -> `T3_penalty_accessible` before ever touching penalized `T4_locked_retirement`.
 5. **Part 5 — Monthly Marginal Dollar Allocation Plan ("Where Does the Next Dollar Go?")**
    - Exact **Monthly Free Cash Flow (FCF)** equation (Net Income − Core Burn − Amortized CapEx, plus visibility into pre-tax payroll savings).
-   - Personalized 7-rung **Financial Order of Operations (FOO)** routing table with concrete dollar targets, remaining gaps, and mathematical justification.
+   - **Lead with the Household's Primary Planning Lens (`meta_household_profile.primary_planning_lens`, default `dollar_utility`)**: Present the age-aware Coast-FIRE readiness (`current_age` → `target_retirement_age`), **Annual Experience Bucket** funding & utilization (flagging under-living `< 50%` so the household doesn't hoard in fear during peak health/youth years), and **Mortgage Side-Fund Payoff ETA**.
+   - **Mandatory 4-Lens Side-by-Side Comparison**: Compare monthly dollar routing, estimated annual tax alpha, mortgage freedom age, and Age-75 over-saving risk across all 4 strategic lenses (`Dollar-Utility [Primary]`, `AI-Resilience Fortress`, `Coast-FIRE Optionality`, and `Tax-Efficiency Max`), paired with the 7-rung FOO baseline and Normal-Cost Tax Hygiene checklist.
    - **This Month's Action Checklist**: Specific transfers, Actual Budget envelope/note updates, and CPA/CFP verification gates where applicable.
 
 ### Step 7: Chat Handoff
