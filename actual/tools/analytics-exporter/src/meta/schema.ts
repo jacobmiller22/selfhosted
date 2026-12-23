@@ -110,6 +110,7 @@ export const SPEND_TIERS = [
   "need_fixed",
   "need_variable",
   "want_discretionary",
+  "experience_bucket",
   "capex_amortized",
   "debt_service",
   "savings_transfer",
@@ -122,6 +123,14 @@ export type SpendTier = (typeof SPEND_TIERS)[number];
 
 export const FILING_STATUSES = ["single", "mfj", "mfs", "hoh"] as const;
 export type FilingStatus = (typeof FILING_STATUSES)[number];
+
+export const PRIMARY_PLANNING_LENSES = [
+  "dollar_utility",
+  "resilience",
+  "coast_fire",
+  "tax_max",
+] as const;
+export type PrimaryPlanningLens = (typeof PRIMARY_PLANNING_LENSES)[number];
 
 export interface DebtMeta {
   apr_pct: number;
@@ -195,6 +204,12 @@ export interface HouseholdProfileMeta {
   fire_lean_annual_usd?: number | null;
   fire_core_annual_usd?: number | null;
   fire_fat_annual_usd?: number | null;
+  current_age?: number;
+  spouse_age?: number;
+  target_retirement_age?: number;
+  target_retirement_annual_spend_usd?: number | null;
+  annual_experience_budget_usd?: number;
+  primary_planning_lens?: PrimaryPlanningLens;
   earners: Record<string, EarnerProfileMeta>;
 }
 
@@ -256,6 +271,12 @@ export function defaultHouseholdProfile(): HouseholdProfileMeta {
     fire_lean_annual_usd: null,
     fire_core_annual_usd: null,
     fire_fat_annual_usd: null,
+    current_age: 25,
+    spouse_age: 25,
+    target_retirement_age: 55,
+    target_retirement_annual_spend_usd: null,
+    annual_experience_budget_usd: 5000,
+    primary_planning_lens: "dollar_utility",
     earners: {
       j: {
         label: "J",
@@ -715,6 +736,103 @@ export function validateHouseholdProfileMeta(
     }
   }
 
+  // Optional age-aware & dollar-utility lens fields (backward-compatible defaults when omitted)
+  if (obj.current_age !== undefined && obj.current_age !== null) {
+    if (!isNum(obj.current_age) || obj.current_age < 18 || obj.current_age > 100) {
+      issues.push({
+        entity_type: "household_profile",
+        entity_id: entityId,
+        entity_name: entityName,
+        severity: "ERROR",
+        code: "INVALID_RANGE",
+        message: "current_age must be a number in [18, 100]",
+      });
+    }
+  }
+  if (obj.spouse_age !== undefined && obj.spouse_age !== null) {
+    if (!isNum(obj.spouse_age) || obj.spouse_age < 18 || obj.spouse_age > 100) {
+      issues.push({
+        entity_type: "household_profile",
+        entity_id: entityId,
+        entity_name: entityName,
+        severity: "ERROR",
+        code: "INVALID_RANGE",
+        message: "spouse_age must be a number in [18, 100]",
+      });
+    }
+  }
+  if (obj.target_retirement_age !== undefined && obj.target_retirement_age !== null) {
+    if (!isNum(obj.target_retirement_age) || obj.target_retirement_age < 30 || obj.target_retirement_age > 85) {
+      issues.push({
+        entity_type: "household_profile",
+        entity_id: entityId,
+        entity_name: entityName,
+        severity: "ERROR",
+        code: "INVALID_RANGE",
+        message: "target_retirement_age must be a number in [30, 85]",
+      });
+    }
+  }
+  if (obj.target_retirement_annual_spend_usd !== undefined && obj.target_retirement_annual_spend_usd !== null) {
+    if (!isNum(obj.target_retirement_annual_spend_usd) || obj.target_retirement_annual_spend_usd < 0) {
+      issues.push({
+        entity_type: "household_profile",
+        entity_id: entityId,
+        entity_name: entityName,
+        severity: "ERROR",
+        code: "INVALID_RANGE",
+        message: "target_retirement_annual_spend_usd must be a non-negative number or null",
+      });
+    }
+  }
+  if (obj.annual_experience_budget_usd !== undefined && obj.annual_experience_budget_usd !== null) {
+    if (!isNum(obj.annual_experience_budget_usd) || obj.annual_experience_budget_usd < 0) {
+      issues.push({
+        entity_type: "household_profile",
+        entity_id: entityId,
+        entity_name: entityName,
+        severity: "ERROR",
+        code: "INVALID_RANGE",
+        message: "annual_experience_budget_usd must be a non-negative number",
+      });
+    }
+  }
+  if (obj.primary_planning_lens !== undefined && obj.primary_planning_lens !== null) {
+    if (!isEnum(obj.primary_planning_lens, PRIMARY_PLANNING_LENSES)) {
+      issues.push({
+        entity_type: "household_profile",
+        entity_id: entityId,
+        entity_name: entityName,
+        severity: "ERROR",
+        code: "UNKNOWN_ENUM",
+        message: `Invalid primary_planning_lens '${String(obj.primary_planning_lens)}'; expected ${PRIMARY_PLANNING_LENSES.join("|")}`,
+      });
+    }
+  }
+
   const hasErrors = issues.some((i) => i.severity === "ERROR");
-  return { meta: hasErrors ? null : (obj as unknown as HouseholdProfileMeta), issues };
+  if (hasErrors) {
+    return { meta: null, issues };
+  }
+
+  const defaults = defaultHouseholdProfile();
+  const normalized: HouseholdProfileMeta = {
+    ...(obj as unknown as HouseholdProfileMeta),
+    current_age: isNum(obj.current_age) ? obj.current_age : defaults.current_age,
+    spouse_age: isNum(obj.spouse_age) ? obj.spouse_age : defaults.spouse_age,
+    target_retirement_age: isNum(obj.target_retirement_age)
+      ? obj.target_retirement_age
+      : defaults.target_retirement_age,
+    target_retirement_annual_spend_usd:
+      obj.target_retirement_annual_spend_usd === undefined
+        ? null
+        : (obj.target_retirement_annual_spend_usd as number | null),
+    annual_experience_budget_usd: isNum(obj.annual_experience_budget_usd)
+      ? obj.annual_experience_budget_usd
+      : defaults.annual_experience_budget_usd,
+    primary_planning_lens: isEnum(obj.primary_planning_lens, PRIMARY_PLANNING_LENSES)
+      ? obj.primary_planning_lens
+      : defaults.primary_planning_lens,
+  };
+  return { meta: normalized, issues };
 }

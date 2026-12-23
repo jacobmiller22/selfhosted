@@ -9,6 +9,7 @@ import {
   defaultHouseholdProfile,
   validateAccountMeta,
   validateCategoryMeta,
+  validateHouseholdProfileMeta,
 } from "./schema.js";
 import { enrichAnalyticsSnapshot } from "./enricher.js";
 
@@ -93,6 +94,57 @@ describe("finance-meta schema validation", () => {
       "Roof"
     );
     assert.ok(res.issues.some((i) => i.code === "AMORTIZE_MONTHS_REQUIRED"));
+  });
+
+  it("supports experience_bucket spend tier and validates age-aware & dollar-utility household_profile fields with safe defaults", () => {
+    const expCat = validateCategoryMeta(
+      {
+        schema: 1,
+        kind: "category",
+        spend_tier: "experience_bucket",
+        owner: "joint",
+        austerity_keep_pct: 0,
+        include_in_core_burn: true,
+      },
+      "category",
+      "cat-exp",
+      "Travel & Memories"
+    );
+    assert.equal(expCat.issues.length, 0);
+    assert.equal(expCat.meta?.spend_tier, "experience_bucket");
+
+    // Backward-compatible legacy household_profile omitting all 6 new fields
+    const legacyRaw: Record<string, unknown> = { ...defaultHouseholdProfile() };
+    delete legacyRaw.current_age;
+    delete legacyRaw.spouse_age;
+    delete legacyRaw.target_retirement_age;
+    delete legacyRaw.target_retirement_annual_spend_usd;
+    delete legacyRaw.annual_experience_budget_usd;
+    delete legacyRaw.primary_planning_lens;
+    const legacyRes = validateHouseholdProfileMeta(legacyRaw, "hp-legacy", "Household Profile");
+    assert.equal(legacyRes.issues.length, 0);
+    assert.equal(legacyRes.meta?.current_age, 25);
+    assert.equal(legacyRes.meta?.spouse_age, 25);
+    assert.equal(legacyRes.meta?.target_retirement_age, 55);
+    assert.equal(legacyRes.meta?.target_retirement_annual_spend_usd, null);
+    assert.equal(legacyRes.meta?.annual_experience_budget_usd, 5000);
+    assert.equal(legacyRes.meta?.primary_planning_lens, "dollar_utility");
+
+    // Out-of-range age and invalid lens fail cleanly
+    const badRes = validateHouseholdProfileMeta(
+      {
+        ...defaultHouseholdProfile(),
+        current_age: 16,
+        target_retirement_age: 92,
+        primary_planning_lens: "yolo_mode",
+      },
+      "hp-bad",
+      "Household Profile"
+    );
+    assert.equal(badRes.meta, null);
+    assert.ok(badRes.issues.some((i) => i.code === "INVALID_RANGE" && i.message.includes("current_age")));
+    assert.ok(badRes.issues.some((i) => i.code === "INVALID_RANGE" && i.message.includes("target_retirement_age")));
+    assert.ok(badRes.issues.some((i) => i.code === "UNKNOWN_ENUM" && i.message.includes("primary_planning_lens")));
   });
 });
 
@@ -202,6 +254,27 @@ describe("enrichAnalyticsSnapshot SQLite ETL", () => {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_env_month_cat'")
       .get() as { name: string } | undefined;
     assert.equal(envIdx?.name, "idx_env_month_cat");
+
+    const hpRow = verifyDb
+      .prepare(
+        "SELECT current_age, spouse_age, target_retirement_age, target_retirement_annual_spend_usd, annual_experience_budget_usd, primary_planning_lens FROM meta_household_profile WHERE id = 1"
+      )
+      .get() as {
+        current_age: number;
+        spouse_age: number;
+        target_retirement_age: number;
+        target_retirement_annual_spend_usd: number | null;
+        annual_experience_budget_usd: number;
+        primary_planning_lens: string;
+      };
+    assert.deepEqual(hpRow, {
+      current_age: 25,
+      spouse_age: 25,
+      target_retirement_age: 55,
+      target_retirement_annual_spend_usd: null,
+      annual_experience_budget_usd: 5000,
+      primary_planning_lens: "dollar_utility",
+    });
 
     verifyDb.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
