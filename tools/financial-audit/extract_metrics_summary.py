@@ -32,6 +32,11 @@ DEFAULT_EF_TARGET_MONTHS = 6.0
 DEFAULT_EF_FLOOR_USD = 30000.0
 DEFAULT_HSA_FAMILY_LIMIT_USD = 8550.0
 DEFAULT_IRA_ANNUAL_LIMIT_USD = 7000.0
+DEFAULT_CURRENT_AGE = 25
+DEFAULT_SPOUSE_AGE = 25
+DEFAULT_TARGET_RETIREMENT_AGE = 55
+DEFAULT_ANNUAL_EXPERIENCE_BUDGET_USD = 5000.0
+DEFAULT_PRIMARY_PLANNING_LENS = "dollar_utility"
 
 LIQUIDITY_RANK_MAP = {
     "T0_instant": 0,
@@ -316,6 +321,23 @@ def _load_household_profile(
             "SELECT * FROM meta_household_earners ORDER BY owner_key ASC"
         ).fetchall()
         if hp:
+            hp_keys = set(hp.keys())
+
+            def _opt_int(col: str, default: int) -> int:
+                if col in hp_keys and hp[col] is not None:
+                    return int(hp[col])
+                return default
+
+            def _opt_float(col: str, default: float | None) -> float | None:
+                if col in hp_keys and hp[col] is not None:
+                    return float(hp[col])
+                return default
+
+            def _opt_str(col: str, default: str) -> str:
+                if col in hp_keys and hp[col] is not None and str(hp[col]).strip():
+                    return str(hp[col]).strip()
+                return default
+
             profile = {
                 "is_configured": bool(hp["is_configured"]),
                 "filing_status": hp["filing_status"],
@@ -343,6 +365,15 @@ def _load_household_profile(
                 "fire_lean_annual_usd": hp["fire_lean_annual_usd"],
                 "fire_core_annual_usd": hp["fire_core_annual_usd"],
                 "fire_fat_annual_usd": hp["fire_fat_annual_usd"],
+                "current_age": _opt_int("current_age", DEFAULT_CURRENT_AGE),
+                "spouse_age": _opt_int("spouse_age", DEFAULT_SPOUSE_AGE),
+                "target_retirement_age": _opt_int("target_retirement_age", DEFAULT_TARGET_RETIREMENT_AGE),
+                "target_retirement_annual_spend_usd": _opt_float("target_retirement_annual_spend_usd", None),
+                "annual_experience_budget_usd": float(
+                    _opt_float("annual_experience_budget_usd", DEFAULT_ANNUAL_EXPERIENCE_BUDGET_USD)
+                    or DEFAULT_ANNUAL_EXPERIENCE_BUDGET_USD
+                ),
+                "primary_planning_lens": _opt_str("primary_planning_lens", DEFAULT_PRIMARY_PLANNING_LENS),
             }
             if not profile["is_configured"]:
                 data_gaps.append(
@@ -440,6 +471,12 @@ def _load_household_profile(
         "fire_lean_annual_usd": None,
         "fire_core_annual_usd": None,
         "fire_fat_annual_usd": None,
+        "current_age": DEFAULT_CURRENT_AGE,
+        "spouse_age": DEFAULT_SPOUSE_AGE,
+        "target_retirement_age": DEFAULT_TARGET_RETIREMENT_AGE,
+        "target_retirement_annual_spend_usd": None,
+        "annual_experience_budget_usd": DEFAULT_ANNUAL_EXPERIENCE_BUDGET_USD,
+        "primary_planning_lens": DEFAULT_PRIMARY_PLANNING_LENS,
     }
     earners = [
         {
@@ -1547,6 +1584,279 @@ def _compute_foo_allocation(
     }
 
 
+def _simulate_mortgage_side_fund_eta(
+    starting_side_fund: float,
+    monthly_side_fund_add: float,
+    mtg_bal: float,
+    mtg_apr_pct: float,
+    mtg_min_pmt: float,
+    real_return: float,
+    max_years: int = 30,
+) -> int | None:
+    """Return integer years until taxable/cash side-fund >= remaining mortgage balance."""
+    if mtg_bal <= 1.0:
+        return 0
+    side = max(0.0, starting_side_fund)
+    rem = max(0.0, mtg_bal)
+    if side >= rem:
+        return 0
+    for yr in range(1, max_years + 1):
+        side = side * (1.0 + real_return) + (max(0.0, monthly_side_fund_add) * 12.0)
+        rem = max(0.0, rem * (1.0 + (mtg_apr_pct / 100.0)) - (mtg_min_pmt * 12.0))
+        if side >= rem:
+            return yr
+    return None
+
+
+def _compute_life_strategy_lenses(
+    conn: sqlite3.Connection,
+    enriched: bool,
+    anchor_date: int,
+    accounts: list[dict[str, Any]],
+    cashflow: dict[str, Any],
+    debt_inventory: dict[str, Any],
+    profile: dict[str, Any],
+    earners: list[dict[str, Any]],
+    deployable_runway_cash: float,
+    investable_after_tax: float,
+) -> dict[str, Any]:
+    """Compute age-aware Coast-FIRE, Experience Bucket utilization, Mortgage Side-Fund ETA, and 4-Lens comparison."""
+    current_age = int(profile.get("current_age", DEFAULT_CURRENT_AGE))
+    spouse_age = int(profile.get("spouse_age", DEFAULT_SPOUSE_AGE))
+    target_ret_age = int(profile.get("target_retirement_age", DEFAULT_TARGET_RETIREMENT_AGE))
+    primary_lens = str(profile.get("primary_planning_lens", DEFAULT_PRIMARY_PLANNING_LENS))
+    exp_budget_yr = max(1.0, float(profile.get("annual_experience_budget_usd", DEFAULT_ANNUAL_EXPERIENCE_BUDGET_USD)))
+    exp_budget_mo = exp_budget_yr / 12.0
+
+    explicit_ret_spend = profile.get("target_retirement_annual_spend_usd")
+    fire_core_annual = profile.get("fire_core_annual_usd")
+    if explicit_ret_spend is not None and float(explicit_ret_spend) > 0:
+        eff_ret_spend = float(explicit_ret_spend)
+    elif fire_core_annual is not None and float(fire_core_annual) > 0:
+        eff_ret_spend = float(fire_core_annual)
+    elif float(cashflow["monthly_core_burn_usd"]) > 0:
+        eff_ret_spend = max(24000.0, float(cashflow["monthly_core_burn_usd"]) * 12.0)
+    else:
+        eff_ret_spend = 65000.0
+
+    r_real = float(profile.get("fire_default_real_return_pct", 6.0)) / 100.0
+    swr = max(0.01, float(profile.get("fire_default_swr_pct", 4.0)) / 100.0)
+    fire_target = eff_ret_spend / swr
+    payday_ret_mo = float(cashflow["monthly_pretax_savings_total_usd"])
+
+    def _coast_for_age(age: int) -> dict[str, Any]:
+        yrs = max(0, age - current_age)
+        fac = (1.0 + r_real) ** yrs
+        coast_needed = fire_target / fac
+        surplus = investable_after_tax - coast_needed
+        readiness = min(200.0, (investable_after_tax / max(1.0, coast_needed)) * 100.0)
+        pure_coast_val = investable_after_tax * fac
+        five_yr_val = investable_after_tax
+        for y in range(yrs):
+            five_yr_val = five_yr_val * (1.0 + r_real) + (payday_ret_mo * 12.0 if y < 5 else 0.0)
+        return {
+            "target_age": age,
+            "years_to_target": yrs,
+            "fire_target_usd": _r2(fire_target),
+            "coast_needed_today_usd": _r2(coast_needed),
+            "surplus_or_gap_usd": _r2(surplus),
+            "readiness_pct": _r1(readiness),
+            "pure_coast_value_at_age_usd": _r2(pure_coast_val),
+            "five_yr_payday_baseline_at_age_usd": _r2(five_yr_val),
+        }
+
+    coast_target = _coast_for_age(target_ret_age)
+    coast_matrix = [_coast_for_age(age) for age in (45, 50, 55, 60, 65)]
+
+    # Annual Experience Bucket YTD Utilization
+    ytd_start = int(f"{str(anchor_date)[:4]}0101")
+    exp_source = "want_discretionary_fallback"
+    ytd_exp_spent = 0.0
+    if enriched:
+        cnt_row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM meta_categories WHERE spend_tier = 'experience_bucket'"
+        ).fetchone()
+        has_exp_tier = bool(cnt_row and int(cnt_row["cnt"]) > 0)
+        target_tier = "experience_bucket" if has_exp_tier else "want_discretionary"
+        exp_source = "experience_bucket" if has_exp_tier else "want_discretionary_fallback"
+        exp_row = conn.execute(
+            """
+            SELECT COALESCE(-SUM(t.amount) / 100.0, 0.0) AS spent_usd
+            FROM transactions t
+            JOIN accounts a ON t.acct = a.id
+            JOIN meta_categories mc ON t.category = mc.category_id
+            LEFT JOIN payees p ON t.description = p.id
+            WHERE COALESCE(t.tombstone, 0) = 0
+              AND COALESCE(a.tombstone, 0) = 0
+              AND COALESCE(a.offbudget, 0) = 0
+              AND (t.isParent IS NULL OR t.isParent = 0)
+              AND t.transferred_id IS NULL
+              AND (p.transfer_acct IS NULL OR p.transfer_acct = '')
+              AND mc.is_income = 0
+              AND mc.spend_tier = ?
+              AND t.date >= ? AND t.date <= ?
+            """,
+            (target_tier, ytd_start, anchor_date),
+        ).fetchone()
+        ytd_exp_spent = max(0.0, float(exp_row["spent_usd"] or 0.0)) if exp_row else 0.0
+    else:
+        exp_row = conn.execute(
+            """
+            SELECT COALESCE(-SUM(t.amount) / 100.0, 0.0) AS spent_usd
+            FROM transactions t
+            JOIN accounts a ON t.acct = a.id
+            JOIN categories c ON t.category = c.id
+            LEFT JOIN category_groups g ON c.cat_group = g.id
+            LEFT JOIN payees p ON t.description = p.id
+            WHERE COALESCE(t.tombstone, 0) = 0
+              AND COALESCE(a.tombstone, 0) = 0
+              AND COALESCE(a.offbudget, 0) = 0
+              AND (t.isParent IS NULL OR t.isParent = 0)
+              AND t.transferred_id IS NULL
+              AND (p.transfer_acct IS NULL OR p.transfer_acct = '')
+              AND COALESCE(c.is_income, 0) = 0
+              AND (LOWER(COALESCE(g.name, '')) LIKE '%fun%' OR LOWER(COALESCE(g.name, '')) LIKE '%travel%')
+              AND t.date >= ? AND t.date <= ?
+            """,
+            (ytd_start, anchor_date),
+        ).fetchone()
+        ytd_exp_spent = max(0.0, float(exp_row["spent_usd"] or 0.0)) if exp_row else 0.0
+
+    exp_util_pct = min(200.0, (ytd_exp_spent / exp_budget_yr) * 100.0)
+    if exp_util_pct < 50.0:
+        exp_status = "UNDER_LIVING_RISK"
+    elif exp_util_pct <= 110.0:
+        exp_status = "INTENTIONAL_JOY"
+    else:
+        exp_status = "OVER_BUDGET"
+
+    # Mortgage Side-Fund & 4-Lens Allocation Comparison
+    taxable_brok = sum(
+        a["balance_usd"]
+        for a in accounts
+        if a["side"] == "asset" and a["liquidity_tier"] == "T2_taxable_liquid"
+    )
+    strict_ef = max(
+        float(profile["emergency_fund_floor_usd"]),
+        float(profile["emergency_fund_target_months"]) * float(cashflow["monthly_austerity_plus_cobra_usd"]),
+    )
+    excess_cash = max(0.0, deployable_runway_cash - strict_ef)
+    starting_side_fund = taxable_brok + excess_cash
+
+    mortgages = [
+        d for d in debt_inventory["debts"] if d["account_type"] == "mortgage" and not d["pay_in_full_monthly"]
+    ]
+    mtg_bal = sum(float(d["principal_usd"]) for d in mortgages)
+    mtg_apr = max((float(d["apr_pct"] or 0.0) for d in mortgages), default=0.0)
+    mtg_min_pmt = sum(float(d["min_payment_usd"] or 0.0) for d in mortgages)
+
+    fcf_mo = max(0.0, float(cashflow["monthly_free_cash_flow_usd"]))
+    ira_cap_mo = (float(profile["ira_annual_limit_usd"]) * max(1, len(earners))) / 12.0
+    k401_unused_mo = (
+        sum(
+            max(0.0, float(e["annual_401k_limit_usd"]) - float(e["monthly_pretax_401k_usd"] or 0.0) * 12.0)
+            for e in earners
+        )
+        / 12.0
+    )
+    marg_tax_rate = (float(profile["marginal_fed_tax_pct"]) + float(profile["marginal_state_tax_pct"])) / 100.0
+
+    # Lens definitions matching Page 06 (#606 and #608)
+    surplus_full_exp = max(0.0, fcf_mo - exp_budget_mo)
+    surplus_half_exp = max(0.0, fcf_mo - (exp_budget_mo * 0.50))
+
+    du_extra_tax = min(surplus_full_exp * 0.50, ira_cap_mo + k401_unused_mo)
+    du_side_fund = surplus_full_exp - du_extra_tax
+
+    res_extra_tax = min(surplus_half_exp * 0.25, ira_cap_mo)
+    res_side_fund = surplus_half_exp * 0.75
+
+    tm_extra_tax = min(surplus_half_exp, ira_cap_mo + k401_unused_mo)
+    tm_side_fund = max(0.0, surplus_half_exp - (ira_cap_mo + k401_unused_mo))
+
+    lens_specs = [
+        ("dollar_utility", "Dollar-Utility (Primary)", min(fcf_mo, exp_budget_mo), du_extra_tax, du_side_fund, 0.50, (payday_ret_mo + surplus_full_exp) * 12.0),
+        ("resilience", "AI-Resilience Fortress", min(fcf_mo, exp_budget_mo * 0.50), res_extra_tax, res_side_fund, 0.0, (payday_ret_mo + surplus_half_exp) * 12.0),
+        ("coast_fire", "Coast-FIRE Optionality", min(fcf_mo, exp_budget_mo), 0.0, surplus_full_exp, 0.0, payday_ret_mo * 12.0),
+        ("tax_max", "Tax-Efficiency Max", min(fcf_mo, exp_budget_mo * 0.50), tm_extra_tax, tm_side_fund, 0.65, (payday_ret_mo + surplus_half_exp * (1.0 + marg_tax_rate * 0.50)) * 12.0),
+    ]
+
+    four_lens_comparison: list[dict[str, Any]] = []
+    primary_mtg_eta: int | None = None
+    for lens_key, label, exp_alloc, extra_tax, side_mo, pretax_share, annual_add in lens_specs:
+        eta_yrs = _simulate_mortgage_side_fund_eta(
+            starting_side_fund=starting_side_fund,
+            monthly_side_fund_add=side_mo,
+            mtg_bal=mtg_bal,
+            mtg_apr_pct=mtg_apr,
+            mtg_min_pmt=mtg_min_pmt,
+            real_return=r_real,
+        )
+        if lens_key == "dollar_utility":
+            primary_mtg_eta = eta_yrs
+
+        bal = investable_after_tax + excess_cash
+        snaps: dict[int, float] = {current_age: bal}
+        for age in range(current_age, 75):
+            if age < target_ret_age:
+                bal = max(0.0, bal * (1.0 + r_real) + annual_add)
+            else:
+                bal = max(0.0, bal * (1.0 + r_real) - eff_ret_spend)
+            snaps[age + 1] = bal
+
+        at_target = snaps.get(target_ret_age, bal)
+        at_65 = snaps.get(65, bal)
+        at_75 = snaps.get(75, bal)
+        over_saving = at_75 >= (fire_target * 2.5)
+
+        four_lens_comparison.append(
+            {
+                "lens_key": lens_key,
+                "label": label,
+                "is_primary": lens_key == primary_lens,
+                "monthly_experience_usd": _r2(exp_alloc),
+                "monthly_payday_ret_base_usd": _r2(payday_ret_mo),
+                "monthly_extra_tax_adv_usd": _r2(extra_tax),
+                "monthly_side_fund_usd": _r2(side_mo),
+                "est_annual_tax_alpha_usd": _r2(extra_tax * pretax_share * 12.0 * marg_tax_rate),
+                "projected_mtg_payoff_years": eta_yrs,
+                "projected_mtg_payoff_age": (current_age + eta_yrs) if eta_yrs is not None else None,
+                "projected_wealth_at_target_age_usd": _r2(at_target),
+                "projected_wealth_at_65_usd": _r2(at_65),
+                "projected_wealth_at_75_usd": _r2(at_75),
+                "over_saving_flag": over_saving,
+            }
+        )
+
+    return {
+        "primary_planning_lens": primary_lens,
+        "current_age": current_age,
+        "spouse_age": spouse_age,
+        "target_retirement_age": target_ret_age,
+        "target_retirement_annual_spend_usd": _r2(eff_ret_spend),
+        "real_return_pct": _r2(r_real * 100.0),
+        "swr_pct": _r2(swr * 100.0),
+        "coast_fire": {
+            "target": coast_target,
+            "sensitivity_matrix": coast_matrix,
+        },
+        "experience_bucket": {
+            "source": exp_source,
+            "annual_budget_usd": _r2(exp_budget_yr),
+            "ytd_spent_usd": _r2(ytd_exp_spent),
+            "utilization_pct": _r1(exp_util_pct),
+            "status": exp_status,
+        },
+        "mortgage_side_fund": {
+            "starting_side_fund_usd": _r2(starting_side_fund),
+            "remaining_mortgage_usd": _r2(mtg_bal),
+            "primary_lens_payoff_eta_years": primary_mtg_eta,
+            "primary_lens_payoff_age": (current_age + primary_mtg_eta) if primary_mtg_eta is not None else None,
+        },
+        "four_lens_comparison": four_lens_comparison,
+    }
+
+
 def extract_metrics_summary(
     db_path: Path,
     hurdle_apr_override: float | None = None,
@@ -1751,6 +2061,19 @@ def extract_metrics_summary(
             deployable_runway_cash=deployable_runway_cash,
         )
 
+        life_strategy = _compute_life_strategy_lenses(
+            conn=conn,
+            enriched=enriched,
+            anchor_date=anchor_date,
+            accounts=accounts,
+            cashflow=cashflow,
+            debt_inventory=debt_inventory,
+            profile=profile,
+            earners=earners,
+            deployable_runway_cash=deployable_runway_cash,
+            investable_after_tax=investable_after_tax,
+        )
+
         validation_issues: list[dict[str, Any]] = []
         if enriched:
             v_rows = conn.execute(
@@ -1811,6 +2134,7 @@ def extract_metrics_summary(
             "sector_exposure": sector_summary,
             "runway_and_stress_tests": stress_tests,
             "foo_allocation_plan": foo_plan,
+            "life_strategy_lenses": life_strategy,
             "validation_issues": validation_issues,
             "data_gaps": data_gaps,
         }

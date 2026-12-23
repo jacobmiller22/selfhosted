@@ -718,6 +718,70 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         self.assertAlmostEqual(res["cashflow"]["monthly_income_by_owner_usd"]["p"], 2333.33, places=2)
         self.assertAlmostEqual(res["cashflow"]["monthly_income_by_owner_usd"]["joint"], 0.0, places=2)
 
+    def test_life_strategy_lenses_defaults_and_configured_profile(self) -> None:
+        # 1) Default fallback when meta_household_profile lacks the 6 new Page 06 columns
+        res = extractor.extract_metrics_summary(self.db_path, now_epoch=1797944400)
+        ls = res["life_strategy_lenses"]
+        self.assertEqual(ls["primary_planning_lens"], "dollar_utility")
+        self.assertEqual(ls["current_age"], 25)
+        self.assertEqual(ls["spouse_age"], 25)
+        self.assertEqual(ls["target_retirement_age"], 55)
+        # Fixture fire_core_annual_usd = 60,000, SWR = 4.0% -> FIRE target = $1,500,000
+        self.assertAlmostEqual(ls["target_retirement_annual_spend_usd"], 60000.0, places=2)
+        self.assertAlmostEqual(ls["coast_fire"]["target"]["fire_target_usd"], 1500000.0, places=2)
+        # Investable after-tax = Brok ($50k) + 401k after 20% haircut ($80k) = $130,000
+        # 30 yrs @ 7% real -> factor = 1.07^30 = 7.612255 -> coast_needed = 197,050.68
+        self.assertAlmostEqual(ls["coast_fire"]["target"]["coast_needed_today_usd"], 197050.68, places=0)
+        self.assertEqual([row["target_age"] for row in ls["coast_fire"]["sensitivity_matrix"]], [45, 50, 55, 60, 65])
+        # Experience bucket fallback to want_discretionary: dining net YTD = $1,500 / $5,000 = 30.0% -> UNDER_LIVING_RISK
+        self.assertEqual(ls["experience_bucket"]["source"], "want_discretionary_fallback")
+        self.assertAlmostEqual(ls["experience_bucket"]["ytd_spent_usd"], 1500.0, places=2)
+        self.assertAlmostEqual(ls["experience_bucket"]["utilization_pct"], 30.0, places=1)
+        self.assertEqual(ls["experience_bucket"]["status"], "UNDER_LIVING_RISK")
+        # 4 lenses present and dollar_utility marked primary
+        self.assertEqual(len(ls["four_lens_comparison"]), 4)
+        by_lens = {row["lens_key"]: row for row in ls["four_lens_comparison"]}
+        self.assertTrue(by_lens["dollar_utility"]["is_primary"])
+        self.assertFalse(by_lens["tax_max"]["is_primary"])
+        self.assertIsNotNone(ls["mortgage_side_fund"]["primary_lens_payoff_eta_years"])
+
+        # 2) Explicit columns on meta_household_profile + dedicated experience_bucket category
+        conn = sqlite3.connect(self.db_path)
+        conn.executescript(
+            """
+            ALTER TABLE meta_household_profile ADD COLUMN current_age INTEGER DEFAULT 25;
+            ALTER TABLE meta_household_profile ADD COLUMN spouse_age INTEGER DEFAULT 25;
+            ALTER TABLE meta_household_profile ADD COLUMN target_retirement_age INTEGER DEFAULT 55;
+            ALTER TABLE meta_household_profile ADD COLUMN target_retirement_annual_spend_usd REAL;
+            ALTER TABLE meta_household_profile ADD COLUMN annual_experience_budget_usd REAL DEFAULT 5000.0;
+            ALTER TABLE meta_household_profile ADD COLUMN primary_planning_lens TEXT DEFAULT 'dollar_utility';
+            UPDATE meta_household_profile
+               SET current_age = 27, spouse_age = 26, target_retirement_age = 50,
+                   target_retirement_annual_spend_usd = 70000.0,
+                   annual_experience_budget_usd = 6000.0,
+                   primary_planning_lens = 'dollar_utility'
+             WHERE id = 1;
+            INSERT INTO categories VALUES ('c_travel', 'Travel Experiences', 'g_fun', 0, 0, 0);
+            INSERT INTO meta_categories VALUES
+                ('c_travel', 'Travel Experiences', 'g_fun', 'Fun', 0, 0, 'experience_bucket', 'joint', 0.0, NULL, 1, 'category');
+            INSERT INTO transactions (id, isParent, isChild, date, amount, acct, category, tombstone) VALUES
+                ('t_exp_1', 0, 0, 20260915, -420000, 'a_chk', 'c_travel', 0);
+            """
+        )
+        conn.commit()
+        conn.close()
+
+        res2 = extractor.extract_metrics_summary(self.db_path, now_epoch=1797944400)
+        ls2 = res2["life_strategy_lenses"]
+        self.assertEqual(ls2["current_age"], 27)
+        self.assertEqual(ls2["spouse_age"], 26)
+        self.assertEqual(ls2["target_retirement_age"], 50)
+        self.assertAlmostEqual(ls2["target_retirement_annual_spend_usd"], 70000.0, places=2)
+        self.assertEqual(ls2["experience_bucket"]["source"], "experience_bucket")
+        self.assertAlmostEqual(ls2["experience_bucket"]["ytd_spent_usd"], 4200.0, places=2)
+        self.assertAlmostEqual(ls2["experience_bucket"]["utilization_pct"], 70.0, places=1)
+        self.assertEqual(ls2["experience_bucket"]["status"], "INTENTIONAL_JOY")
+
     def test_skill_and_reference_artifacts_present_and_complete(self) -> None:
         skill_md = (SKILL_DIR / "SKILL.md").read_text(encoding="utf-8")
         rubric_md = (SKILL_DIR / "references" / "audit-rubric.md").read_text(encoding="utf-8")
@@ -730,10 +794,13 @@ class TestFinancialAuditExtractor(unittest.TestCase):
         self.assertIn(".artifacts/financial-audit/", skill_md)
         self.assertIn("Part 1", skill_md)
         self.assertIn("Part 5", skill_md)
+        self.assertIn("dollar_utility", skill_md)
+        self.assertIn("4-Lens", skill_md)
 
         self.assertIn("austerity_keep_pct", rubric_md)
         self.assertIn("high_apr_debt_hurdle_pct = 7.0%", rubric_md)
         self.assertIn("CPA / Fee-Only CFP Verification Gate", rubric_md)
+        self.assertIn("Dollar-Utility", rubric_md)
         self.assertIn("READ-ONLY", prompt_md)
         for doc_name, doc_text in [("SKILL.md", skill_md), ("audit-rubric.md", rubric_md), ("subagent-prompt.md", prompt_md)]:
             self.assertNotIn("/Users/", doc_text, f"{doc_name} must not hardcode a local user home path")

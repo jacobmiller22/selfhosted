@@ -86,6 +86,17 @@ Route `Monthly Free Cash Flow (FCF) = Monthly Net Income - Core Living Burn - Am
 6. **Rung 6 — Moderate-APR Debt (`4.0%..hurdle`) vs Investing**: Compare guaranteed after-tax APR savings against risk-adjusted expected after-tax return (`fire_default_real_return_pct` minus tax drag).
 7. **Rung 7 — Taxable Brokerage FIRE Bridge & Targeted Goals**: Fund penalty-free `T2_taxable_liquid` bridge (vital for early retirement before age 59.5), earmarked CapEx sinking funds, or optional low-APR mortgage prepayment.
 
+### E. Age-Aware Dollar-Utility & 4-Lens Planning Framework (`primary_planning_lens`)
+Always lead Part 5 with the household's configured `primary_planning_lens` (default **`dollar_utility`**) and present a side-by-side comparison across all 4 strategic lenses so the user sees the explicit trade-offs between youth/health utility, career resilience, Coast-FIRE optionality, and pure tax minimization:
+- **Coast-FIRE Target Today**: For `current_age` (default `25`), `target_retirement_age` (default `55`), `target_retirement_annual_spend_usd` (or live burn), real return `r`, and SWR `w`:
+  $$\text{Coast Needed Today} = \frac{\text{Target Spend} / w}{(1 + r)^{\text{Target Age} - \text{Current Age}}}$$
+- **Annual Experience Bucket Guardrail (`annual_experience_budget_usd`, default `$5,000/yr`)**: Track YTD `experience_bucket` (or discretionary Fun fallback) utilization. Explicitly flag `< 50%` utilization as **Under-Living Risk** (over-hoarding during high-utility years when Coast-FIRE is already on track).
+- **4 Strategic Lenses Compared Side-by-Side**:
+  1. **`dollar_utility` (Primary)**: Funds `100%` of Annual Experience Bucket first, preserves zero-sacrifice payday retirement baseline (employer match + HSA), and splits remaining FCF between a liquid Mortgage/Flexibility Side-Fund (`T2` taxable) and Roth/Tax-Advantaged compounding.
+  2. **`resilience` (AI-Resilience Fortress)**: Prioritizes rapid Mortgage Side-Fund & liquid bridge accumulation (`75%` of surplus) to slash fixed monthly overhead and insulate against career/sector disruption.
+  3. **`coast_fire` (Coast-FIRE Optionality)**: Once Coast-FIRE surplus `>= 0` (or on track via payday baseline), routes `100%` of extra post-Experience FCF to pre-59.5 optionality, sabbatical capacity, or mortgage freedom.
+  4. **`tax_max` (Tax-Efficiency Max)**: Maximizes 401(k) + Roth IRA tax shelter first (`marginal_fed + marginal_state` Day-1 tax alpha), while explicitly flagging **Age-75 Over-Saving Risk** when projected Age-75 real wealth exceeds `2.5×` the FIRE target.
+
 ---
 
 ## 4. Mandatory Professional Disclaimers

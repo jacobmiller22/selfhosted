@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deterministic generator & CI drift detector for the 5-page Grafana Financial Intelligence suite.
+Deterministic generator & CI drift detector for the 6-page Grafana Financial Intelligence suite.
 
 Outputs:
   monitoring/grafana/dashboards/financial-intelligence/01-executive-overview.json
@@ -8,9 +8,10 @@ Outputs:
   monitoring/grafana/dashboards/financial-intelligence/03-assets-liquidity-tax.json
   monitoring/grafana/dashboards/financial-intelligence/04-debt-liabilities.json
   monitoring/grafana/dashboards/financial-intelligence/05-stress-test-fire.json
+  monitoring/grafana/dashboards/financial-intelligence/06-life-strategy-lenses.json
 
 Usage:
-  python3 tools/grafana_finance/generate.py          # Generate all 5 dashboards
+  python3 tools/grafana_finance/generate.py          # Generate all 6 dashboards
   python3 tools/grafana_finance/generate.py --check  # Fail non-zero on drift or legacy monolith
 """
 
@@ -29,6 +30,7 @@ if str(REPO_ROOT) not in sys.path:
 from tools.grafana_finance.pages.assets import build_assets_dashboard  # noqa: E402
 from tools.grafana_finance.pages.cashflow import build_cashflow_dashboard  # noqa: E402
 from tools.grafana_finance.pages.debt import build_debt_dashboard  # noqa: E402
+from tools.grafana_finance.pages.life_strategy import build_life_strategy_dashboard  # noqa: E402
 from tools.grafana_finance.pages.overview import build_overview_dashboard  # noqa: E402
 from tools.grafana_finance.pages.stress_fire import build_stress_fire_dashboard  # noqa: E402
 
@@ -41,6 +43,7 @@ DASHBOARD_BUILDERS: list[tuple[str, Callable[[], dict[str, Any]]]] = [
     ("03-assets-liquidity-tax.json", build_assets_dashboard),
     ("04-debt-liabilities.json", build_debt_dashboard),
     ("05-stress-test-fire.json", build_stress_fire_dashboard),
+    ("06-life-strategy-lenses.json", build_life_strategy_dashboard),
 ]
 
 
