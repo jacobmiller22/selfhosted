@@ -8,6 +8,7 @@ from ..common import (
     ANCHOR_CTE,
     NON_TRANSFER_GUARD,
     SPLIT_TX_GUARD,
+    bargauge_panel,
     gauge_panel,
     make_dashboard,
     stat_panel,
@@ -558,6 +559,186 @@ ORDER BY ord ASC
             overrides=[
                 {"matcher": {"id": "byName", "options": "ord"}, "properties": [{"id": "custom.hidden", "value": True}]},
                 {"matcher": {"id": "byName", "options": "Status"}, "properties": [{"id": "custom.align", "value": "center"}]},
+            ],
+        ),
+        # 10. Experience Budget Scenarios ($3k-$18k/yr Side-by-Side) (#610, w=12)
+        table_panel(
+            panel_id=610,
+            title="Experience Budget Scenarios ($3k–$18k/yr Side-by-Side)",
+            description="Shows how changing your Annual Experience Budget affects your monthly Mortgage Side-Fund, Mortgage Payoff Age, and projected Target-Age / Age-75 wealth under the Dollar-Utility plan.",
+            grid_pos={"h": 7, "w": 12, "x": 0, "y": 31},
+            sql=f"""
+WITH RECURSIVE
+{_baseline_financials_cte()},
+budgets(ord, exp_yr) AS (
+  SELECT 1, 3000.0
+  UNION ALL SELECT 2, 5000.0
+  UNION ALL SELECT 3, 8000.0
+  UNION ALL SELECT 4, 12000.0
+  UNION ALL SELECT 5, 18000.0
+),
+alloc AS (
+  SELECT
+    bu.ord,
+    bu.exp_yr,
+    MIN(b.fcf_mo, bu.exp_yr / 12.0) AS exp_alloc,
+    MAX(0.0, b.fcf_mo - (bu.exp_yr / 12.0)) - MIN(MAX(0.0, b.fcf_mo - (bu.exp_yr / 12.0)) * 0.50, b.ira_cap_mo + b.k401_unused_mo) AS side_fund_mo,
+    (b.payday_ret_mo + MAX(0.0, b.fcf_mo - (bu.exp_yr / 12.0))) * 12.0 AS add_yr
+  FROM budgets bu
+  CROSS JOIN base b
+),
+mtg_sim(ord, yr, side_bal, mtg_rem) AS (
+  SELECT a.ord, 0, b.taxable_brok_usd + b.excess_cash_usd, b.mtg_bal
+  FROM alloc a CROSS JOIN base b
+  UNION ALL
+  SELECT
+    s.ord,
+    s.yr + 1,
+    s.side_bal * (1.0 + {r_real}) + (a.side_fund_mo * 12.0),
+    MAX(0.0, s.mtg_rem * (1.0 + (b.mtg_apr / 100.0)) - (b.mtg_pmt * 12.0))
+  FROM mtg_sim s
+  JOIN alloc a ON a.ord = s.ord
+  CROSS JOIN base b
+  WHERE s.yr < 30 AND s.mtg_rem > 1.0 AND s.side_bal < s.mtg_rem
+),
+payoff_yr AS (
+  SELECT ord, MIN(CASE WHEN side_bal >= mtg_rem THEN yr END) AS yrs
+  FROM mtg_sim
+  GROUP BY ord
+),
+w_sim(ord, age, bal) AS (
+  SELECT a.ord, {cur_age}, b.ret_port_usd + b.excess_cash_usd
+  FROM alloc a CROSS JOIN base b
+  UNION ALL
+  SELECT
+    s.ord,
+    s.age + 1,
+    MAX(0.0, CASE WHEN s.age < {ret_age} THEN s.bal * (1.0 + {r_real}) + a.add_yr ELSE s.bal * (1.0 + {r_real}) - {ret_spend} END)
+  FROM w_sim s
+  JOIN alloc a ON a.ord = s.ord
+  WHERE s.age < 75
+),
+w_snap AS (
+  SELECT
+    ord,
+    MAX(CASE WHEN age = {ret_age} THEN bal END) AS at_target,
+    MAX(CASE WHEN age = 75 THEN bal END) AS at_75
+  FROM w_sim
+  GROUP BY ord
+)
+SELECT
+  printf('$%.0f/yr', a.exp_yr) AS "Annual Experiences",
+  ROUND(a.exp_alloc, 2) AS "Monthly Budget",
+  ROUND(a.side_fund_mo, 2) AS "Side-Fund ($/mo)",
+  CASE
+    WHEN b.mtg_bal <= 1.0 THEN 'Paid Off'
+    WHEN p.yrs IS NULL THEN printf('Age %d+', {cur_age} + 30)
+    ELSE printf('Age %d (+%dy)', {cur_age} + p.yrs, p.yrs)
+  END AS "Mortgage Payoff ETA",
+  ROUND(COALESCE(ws.at_target, 0.0), 0) AS "Wealth @ Target Age",
+  ROUND(COALESCE(ws.at_75, 0.0), 0) AS "Wealth @ Age 75"
+FROM alloc a
+CROSS JOIN base b
+LEFT JOIN payoff_yr p ON p.ord = a.ord
+JOIN w_snap ws ON ws.ord = a.ord
+ORDER BY a.ord ASC
+""",
+            overrides=[
+                unit_override("Monthly Budget", "currencyUSD"),
+                unit_override("Side-Fund ($/mo)", "currencyUSD"),
+                unit_override("Wealth @ Target Age", "currencyUSD"),
+                unit_override("Wealth @ Age 75", "currencyUSD"),
+            ],
+        ),
+        # 11. Coast-FIRE Readiness Across Return & Lifestyle Presets (%) (#611, w=12)
+        bargauge_panel(
+            panel_id=611,
+            title="Coast-FIRE Readiness Across Return & Lifestyle Presets (%)",
+            description="Visual comparison of how close your current investments are to Coast-FIRE for Age $target_retirement_age across Conservative (5%), Moderate (6%), and Historical (7%) growth rates and different retirement spending levels.",
+            grid_pos={"h": 7, "w": 12, "x": 12, "y": 31},
+            unit="percent",
+            min_val=0,
+            max_val=150,
+            thresholds=[
+                {"color": "red", "value": None},
+                {"color": "yellow", "value": 60},
+                {"color": "green", "value": 100},
+            ],
+            sql=f"""
+WITH RECURSIVE
+comp(yr, f5, f6, f7) AS (
+  SELECT 0, 1.0, 1.0, 1.0
+  UNION ALL
+  SELECT yr + 1, f5 * 1.05, f6 * 1.06, f7 * 1.07 FROM comp WHERE yr < 55
+),
+port AS (
+  SELECT COALESCE(SUM(after_tax_balance_usd), 0.0) AS port_usd
+  FROM v_account_classification
+  WHERE is_closed = 0 AND side = 'asset' AND include_in_fire_portfolio = 1
+),
+c AS (
+  SELECT f5, f6, f7 FROM comp WHERE yr = MIN(55, MAX(0, {ret_age} - {cur_age}))
+),
+presets(ord, label, spend, fac) AS (
+  SELECT 1, '5% Conservative · $50k/yr Lean', 50000.0, c.f5 FROM c
+  UNION ALL SELECT 2, '5% Conservative · $65k/yr Core', 65000.0, c.f5 FROM c
+  UNION ALL SELECT 3, '6% Moderate · $65k/yr Core', 65000.0, c.f6 FROM c
+  UNION ALL SELECT 4, '6% Moderate · $80k/yr Comfy', 80000.0, c.f6 FROM c
+  UNION ALL SELECT 5, '7% Historical · $65k/yr Core', 65000.0, c.f7 FROM c
+  UNION ALL SELECT 6, '7% Historical · $100k/yr Fat', 100000.0, c.f7 FROM c
+)
+SELECT
+  p.label AS "Scenario",
+  ROUND(MIN(150.0, (port.port_usd / MAX(1.0, (p.spend / {swr}) / p.fac)) * 100.0), 1) AS "Readiness (%)"
+FROM presets p, port
+ORDER BY p.ord ASC
+""",
+        ),
+        # 12. Retirement Lifestyle & Growth-Rate Sensitivity Matrix ($50k-$100k/yr) (#612, w=24)
+        table_panel(
+            panel_id=612,
+            title="Retirement Lifestyle & Growth-Rate Sensitivity Matrix ($50k–$100k/yr)",
+            description="Side-by-side matrix of Target Portfolio needed (at $swr_pct% withdrawal rate) and Coast-FIRE amount needed today at 5% Conservative, 6% Moderate, and 7% Historical growth across 4 retirement spending levels.",
+            grid_pos={"h": 8, "w": 24, "x": 0, "y": 38},
+            sql=f"""
+WITH RECURSIVE
+comp(yr, f5, f6, f7) AS (
+  SELECT 0, 1.0, 1.0, 1.0
+  UNION ALL
+  SELECT yr + 1, f5 * 1.05, f6 * 1.06, f7 * 1.07 FROM comp WHERE yr < 55
+),
+port AS (
+  SELECT COALESCE(SUM(after_tax_balance_usd), 0.0) AS port_usd
+  FROM v_account_classification
+  WHERE is_closed = 0 AND side = 'asset' AND include_in_fire_portfolio = 1
+),
+c AS (
+  SELECT f5, f6, f7 FROM comp WHERE yr = MIN(55, MAX(0, {ret_age} - {cur_age}))
+),
+lifestyles(ord, label, spend) AS (
+  SELECT 1, '$50k/yr · Lean Lifestyle', 50000.0
+  UNION ALL SELECT 2, '$65k/yr · Core Lifestyle', 65000.0
+  UNION ALL SELECT 3, '$80k/yr · Comfortable', 80000.0
+  UNION ALL SELECT 4, '$100k/yr · Fat / Travel+', 100000.0
+)
+SELECT
+  l.label AS "Retirement Lifestyle",
+  ROUND(l.spend / {swr}, 0) AS "Target Nest Egg ($)",
+  ROUND((l.spend / {swr}) / c.f5, 0) AS "Needed Today @ 5%",
+  ROUND((l.spend / {swr}) / c.f6, 0) AS "Needed Today @ 6%",
+  ROUND((l.spend / {swr}) / c.f7, 0) AS "Needed Today @ 7%",
+  ROUND((port.port_usd / MAX(1.0, (l.spend / {swr}) / c.f6)) * 100.0, 1) AS "Readiness @ 6% (%)",
+  ROUND((port.port_usd / MAX(1.0, (l.spend / {swr}) / c.f7)) * 100.0, 1) AS "Readiness @ 7% (%)"
+FROM lifestyles l, c, port
+ORDER BY l.ord ASC
+""",
+            overrides=[
+                unit_override("Target Nest Egg ($)", "currencyUSD"),
+                unit_override("Needed Today @ 5%", "currencyUSD"),
+                unit_override("Needed Today @ 6%", "currencyUSD"),
+                unit_override("Needed Today @ 7%", "currencyUSD"),
+                unit_override("Readiness @ 6% (%)", "percent"),
+                unit_override("Readiness @ 7% (%)", "percent"),
             ],
         ),
     ]

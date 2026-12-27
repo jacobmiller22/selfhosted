@@ -815,6 +815,108 @@
       "options": {
         "showHeader": true
       }
+    },
+    {
+      "id": 511,
+      "title": "6 Market & Housing Crash Scenarios Side-by-Side (No Dial Tweaking Needed)",
+      "description": "Instant side-by-side comparison of 6 named downturns (including ~30% implicit Tech inside S&P 500 funds) showing After-Tax Financial Net Worth, Investable Portfolio after drop, Portfolio Loss, and Home % Financed (LTV).",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 44
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH presets(ord, name, eq_dd, tech_dd, re_dd) AS (\n  SELECT 1, '1. Baseline (No Crash)', 0.0, 0.0, 0.0\n  UNION ALL SELECT 2, '2. Broad Stock Bear (-30% Stocks)', -0.30, -0.30, 0.0\n  UNION ALL SELECT 3, '3. Tech / AI Crash (-50% Tech, -25% Broad)', -0.25, -0.50, 0.0\n  UNION ALL SELECT 4, '4. Housing Correction (-20% Home Value)', 0.0, 0.0, -0.20\n  UNION ALL SELECT 5, '5. Severe Bear (-45% Stocks, -10% Home)', -0.45, -0.45, -0.10\n  UNION ALL SELECT 6, '6. Correlated Recession (-35% Stocks, -45% Tech, -15% Home)', -0.35, -0.45, -0.15\n),\nacct_shock AS (\n  SELECT\n    p.ord,\n    s.account_id,\n    SUM(\n      CASE\n        WHEN LOWER(s.sector) = 'broad_us_equity' THEN s.weight * (0.30 * p.tech_dd + 0.70 * p.eq_dd)\n        WHEN LOWER(s.sector) IN ('tech', 'employer_stock', 'crypto') THEN s.weight * p.tech_dd\n        WHEN LOWER(s.sector) IN ('broad_intl_equity', 'healthcare', 'financials', 'energy_industrials') THEN s.weight * p.eq_dd\n        WHEN LOWER(s.sector) = 'real_estate' THEN s.weight * p.re_dd\n        WHEN LOWER(s.sector) = 'bonds_corp' THEN s.weight * p.eq_dd * 0.20\n        ELSE 0.0\n      END\n    ) AS w_shock\n  FROM presets p\n  CROSS JOIN meta_account_sectors s\n  GROUP BY p.ord, s.account_id\n),\nsim AS (\n  SELECT\n    p.ord,\n    p.name,\n    SUM(\n      CASE\n        WHEN v.asset_class != 'vehicle' THEN\n          (CASE WHEN v.side = 'asset' AND v.balance_usd > 0 THEN v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0)) ELSE v.balance_usd END)\n          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE 1.0 END)\n        ELSE 0.0\n      END\n    ) AS fin_nw,\n    SUM(\n      CASE\n        WHEN v.side = 'asset' AND v.include_in_fire_portfolio = 1 THEN\n          v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0))\n          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE 1.0 END)\n        ELSE 0.0\n      END\n    ) AS inv_after,\n    SUM(\n      CASE\n        WHEN v.side = 'asset' AND v.include_in_fire_portfolio = 1 THEN\n          v.balance_usd * COALESCE(sh.w_shock, 0.0)\n          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE 1.0 END)\n        ELSE 0.0\n      END\n    ) AS inv_loss,\n    SUM(CASE WHEN v.account_type = 'mortgage' THEN ABS(v.balance_usd) ELSE 0.0 END) AS mtg_bal,\n    SUM(CASE WHEN v.asset_class = 'real_estate' THEN v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0)) ELSE 0.0 END) AS re_val\n  FROM presets p\n  CROSS JOIN v_account_classification v\n  LEFT JOIN acct_shock sh ON sh.ord = p.ord AND sh.account_id = v.account_id\n  WHERE v.is_closed = 0\n  GROUP BY p.ord, p.name\n)\nSELECT\n  name AS \"Crash Scenario\",\n  ROUND(fin_nw, 2) AS \"After-Tax Fin. NW ($)\",\n  ROUND(inv_after, 2) AS \"Investable After Drop ($)\",\n  ROUND(inv_loss, 2) AS \"Portfolio Loss ($)\",\n  ROUND(CASE WHEN re_val > 0 THEN (mtg_bal / re_val) * 100.0 ELSE 0.0 END, 1) AS \"Home % Financed (LTV)\",\n  CASE\n    WHEN ord = 1 THEN '🟢 BASELINE'\n    WHEN re_val > 0 AND (mtg_bal / re_val) >= 0.90 THEN '🚨 HIGH LTV + CRASH'\n    WHEN inv_loss <= -60000 THEN '🟠 SEVERE DROP'\n    ELSE '🟡 MANAGEABLE'\n  END AS \"Severity\"\nFROM sim\nORDER BY ord ASC",
+          "rawQueryText": "WITH presets(ord, name, eq_dd, tech_dd, re_dd) AS (\n  SELECT 1, '1. Baseline (No Crash)', 0.0, 0.0, 0.0\n  UNION ALL SELECT 2, '2. Broad Stock Bear (-30% Stocks)', -0.30, -0.30, 0.0\n  UNION ALL SELECT 3, '3. Tech / AI Crash (-50% Tech, -25% Broad)', -0.25, -0.50, 0.0\n  UNION ALL SELECT 4, '4. Housing Correction (-20% Home Value)', 0.0, 0.0, -0.20\n  UNION ALL SELECT 5, '5. Severe Bear (-45% Stocks, -10% Home)', -0.45, -0.45, -0.10\n  UNION ALL SELECT 6, '6. Correlated Recession (-35% Stocks, -45% Tech, -15% Home)', -0.35, -0.45, -0.15\n),\nacct_shock AS (\n  SELECT\n    p.ord,\n    s.account_id,\n    SUM(\n      CASE\n        WHEN LOWER(s.sector) = 'broad_us_equity' THEN s.weight * (0.30 * p.tech_dd + 0.70 * p.eq_dd)\n        WHEN LOWER(s.sector) IN ('tech', 'employer_stock', 'crypto') THEN s.weight * p.tech_dd\n        WHEN LOWER(s.sector) IN ('broad_intl_equity', 'healthcare', 'financials', 'energy_industrials') THEN s.weight * p.eq_dd\n        WHEN LOWER(s.sector) = 'real_estate' THEN s.weight * p.re_dd\n        WHEN LOWER(s.sector) = 'bonds_corp' THEN s.weight * p.eq_dd * 0.20\n        ELSE 0.0\n      END\n    ) AS w_shock\n  FROM presets p\n  CROSS JOIN meta_account_sectors s\n  GROUP BY p.ord, s.account_id\n),\nsim AS (\n  SELECT\n    p.ord,\n    p.name,\n    SUM(\n      CASE\n        WHEN v.asset_class != 'vehicle' THEN\n          (CASE WHEN v.side = 'asset' AND v.balance_usd > 0 THEN v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0)) ELSE v.balance_usd END)\n          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE 1.0 END)\n        ELSE 0.0\n      END\n    ) AS fin_nw,\n    SUM(\n      CASE\n        WHEN v.side = 'asset' AND v.include_in_fire_portfolio = 1 THEN\n          v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0))\n          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE 1.0 END)\n        ELSE 0.0\n      END\n    ) AS inv_after,\n    SUM(\n      CASE\n        WHEN v.side = 'asset' AND v.include_in_fire_portfolio = 1 THEN\n          v.balance_usd * COALESCE(sh.w_shock, 0.0)\n          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE 1.0 END)\n        ELSE 0.0\n      END\n    ) AS inv_loss,\n    SUM(CASE WHEN v.account_type = 'mortgage' THEN ABS(v.balance_usd) ELSE 0.0 END) AS mtg_bal,\n    SUM(CASE WHEN v.asset_class = 'real_estate' THEN v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0)) ELSE 0.0 END) AS re_val\n  FROM presets p\n  CROSS JOIN v_account_classification v\n  LEFT JOIN acct_shock sh ON sh.ord = p.ord AND sh.account_id = v.account_id\n  WHERE v.is_closed = 0\n  GROUP BY p.ord, p.name\n)\nSELECT\n  name AS \"Crash Scenario\",\n  ROUND(fin_nw, 2) AS \"After-Tax Fin. NW ($)\",\n  ROUND(inv_after, 2) AS \"Investable After Drop ($)\",\n  ROUND(inv_loss, 2) AS \"Portfolio Loss ($)\",\n  ROUND(CASE WHEN re_val > 0 THEN (mtg_bal / re_val) * 100.0 ELSE 0.0 END, 1) AS \"Home % Financed (LTV)\",\n  CASE\n    WHEN ord = 1 THEN '🟢 BASELINE'\n    WHEN re_val > 0 AND (mtg_bal / re_val) >= 0.90 THEN '🚨 HIGH LTV + CRASH'\n    WHEN inv_loss <= -60000 THEN '🟠 SEVERE DROP'\n    ELSE '🟡 MANAGEABLE'\n  END AS \"Severity\"\nFROM sim\nORDER BY ord ASC",
+          "queryText": "WITH presets(ord, name, eq_dd, tech_dd, re_dd) AS (\n  SELECT 1, '1. Baseline (No Crash)', 0.0, 0.0, 0.0\n  UNION ALL SELECT 2, '2. Broad Stock Bear (-30% Stocks)', -0.30, -0.30, 0.0\n  UNION ALL SELECT 3, '3. Tech / AI Crash (-50% Tech, -25% Broad)', -0.25, -0.50, 0.0\n  UNION ALL SELECT 4, '4. Housing Correction (-20% Home Value)', 0.0, 0.0, -0.20\n  UNION ALL SELECT 5, '5. Severe Bear (-45% Stocks, -10% Home)', -0.45, -0.45, -0.10\n  UNION ALL SELECT 6, '6. Correlated Recession (-35% Stocks, -45% Tech, -15% Home)', -0.35, -0.45, -0.15\n),\nacct_shock AS (\n  SELECT\n    p.ord,\n    s.account_id,\n    SUM(\n      CASE\n        WHEN LOWER(s.sector) = 'broad_us_equity' THEN s.weight * (0.30 * p.tech_dd + 0.70 * p.eq_dd)\n        WHEN LOWER(s.sector) IN ('tech', 'employer_stock', 'crypto') THEN s.weight * p.tech_dd\n        WHEN LOWER(s.sector) IN ('broad_intl_equity', 'healthcare', 'financials', 'energy_industrials') THEN s.weight * p.eq_dd\n        WHEN LOWER(s.sector) = 'real_estate' THEN s.weight * p.re_dd\n        WHEN LOWER(s.sector) = 'bonds_corp' THEN s.weight * p.eq_dd * 0.20\n        ELSE 0.0\n      END\n    ) AS w_shock\n  FROM presets p\n  CROSS JOIN meta_account_sectors s\n  GROUP BY p.ord, s.account_id\n),\nsim AS (\n  SELECT\n    p.ord,\n    p.name,\n    SUM(\n      CASE\n        WHEN v.asset_class != 'vehicle' THEN\n          (CASE WHEN v.side = 'asset' AND v.balance_usd > 0 THEN v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0)) ELSE v.balance_usd END)\n          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE 1.0 END)\n        ELSE 0.0\n      END\n    ) AS fin_nw,\n    SUM(\n      CASE\n        WHEN v.side = 'asset' AND v.include_in_fire_portfolio = 1 THEN\n          v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0))\n          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE 1.0 END)\n        ELSE 0.0\n      END\n    ) AS inv_after,\n    SUM(\n      CASE\n        WHEN v.side = 'asset' AND v.include_in_fire_portfolio = 1 THEN\n          v.balance_usd * COALESCE(sh.w_shock, 0.0)\n          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - (CAST('$tax_haircut_pct' AS REAL) / 100.0)) ELSE 1.0 END)\n        ELSE 0.0\n      END\n    ) AS inv_loss,\n    SUM(CASE WHEN v.account_type = 'mortgage' THEN ABS(v.balance_usd) ELSE 0.0 END) AS mtg_bal,\n    SUM(CASE WHEN v.asset_class = 'real_estate' THEN v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0)) ELSE 0.0 END) AS re_val\n  FROM presets p\n  CROSS JOIN v_account_classification v\n  LEFT JOIN acct_shock sh ON sh.ord = p.ord AND sh.account_id = v.account_id\n  WHERE v.is_closed = 0\n  GROUP BY p.ord, p.name\n)\nSELECT\n  name AS \"Crash Scenario\",\n  ROUND(fin_nw, 2) AS \"After-Tax Fin. NW ($)\",\n  ROUND(inv_after, 2) AS \"Investable After Drop ($)\",\n  ROUND(inv_loss, 2) AS \"Portfolio Loss ($)\",\n  ROUND(CASE WHEN re_val > 0 THEN (mtg_bal / re_val) * 100.0 ELSE 0.0 END, 1) AS \"Home % Financed (LTV)\",\n  CASE\n    WHEN ord = 1 THEN '🟢 BASELINE'\n    WHEN re_val > 0 AND (mtg_bal / re_val) >= 0.90 THEN '🚨 HIGH LTV + CRASH'\n    WHEN inv_loss <= -60000 THEN '🟠 SEVERE DROP'\n    ELSE '🟡 MANAGEABLE'\n  END AS \"Severity\"\nFROM sim\nORDER BY ord ASC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "After-Tax Fin. NW ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Investable After Drop ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Portfolio Loss ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Home % Financed (LTV)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Severity"
+            },
+            "properties": [
+              {
+                "id": "custom.align",
+                "value": "center"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
     }
   ],
   "refresh": "",

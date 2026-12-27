@@ -471,6 +471,48 @@ ORDER BY v.liquidity_rank ASC, v.balance_usd DESC
                 {"matcher": {"id": "byName", "options": "Tag Status"}, "properties": [{"id": "custom.align", "value": "center"}]},
             ],
         ),
+        # 11. Net Worth by Owner & Future 401(k) Tax Sensitivity (Side-by-Side)
+        table_panel(
+            panel_id=311,
+            title="Net Worth by Owner & Future 401(k) Tax Sensitivity (Side-by-Side)",
+            description="Compares J, P, Joint, and Total Household side-by-side showing Gross Assets, Debts, Total Net Worth, and After-Tax Financial Net Worth (excl. cars) under 15%, 20%, and 30% future 401(k) tax rates.",
+            grid_pos={"h": 7, "w": 24, "x": 0, "y": 39},
+            sql="""
+WITH by_owner AS (
+  SELECT
+    CASE UPPER(COALESCE(v.owner, 'joint'))
+      WHEN 'J' THEN 1
+      WHEN 'P' THEN 2
+      ELSE 3
+    END AS ord,
+    UPPER(COALESCE(v.owner, 'joint')) AS owner_lbl,
+    ROUND(COALESCE(SUM(CASE WHEN v.side = 'asset' THEN v.balance_usd ELSE 0.0 END), 0.0), 2) AS gross_assets,
+    ROUND(COALESCE(SUM(CASE WHEN v.side = 'liability' THEN v.balance_usd ELSE 0.0 END), 0.0), 2) AS total_debts,
+    ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS total_nw,
+    ROUND(COALESCE(SUM(CASE WHEN v.asset_class != 'vehicle' THEN CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * 0.85 ELSE v.balance_usd END ELSE 0.0 END), 0.0), 2) AS fin_15,
+    ROUND(COALESCE(SUM(CASE WHEN v.asset_class != 'vehicle' THEN CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * 0.80 ELSE v.balance_usd END ELSE 0.0 END), 0.0), 2) AS fin_20,
+    ROUND(COALESCE(SUM(CASE WHEN v.asset_class != 'vehicle' THEN CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN v.balance_usd * 0.70 ELSE v.balance_usd END ELSE 0.0 END), 0.0), 2) AS fin_30
+  FROM v_account_classification v
+  WHERE v.is_closed = 0
+  GROUP BY UPPER(COALESCE(v.owner, 'joint'))
+)
+SELECT ord, owner_lbl AS "Owner", gross_assets AS "Gross Assets ($)", total_debts AS "Total Debts ($)", total_nw AS "Total Net Worth ($)", fin_15 AS "After-Tax Fin. NW @ 15% Tax", fin_20 AS "After-Tax Fin. NW @ 20% Tax", fin_30 AS "After-Tax Fin. NW @ 30% Tax"
+FROM by_owner
+UNION ALL
+SELECT 4, 'Household Total', ROUND(SUM(gross_assets), 2), ROUND(SUM(total_debts), 2), ROUND(SUM(total_nw), 2), ROUND(SUM(fin_15), 2), ROUND(SUM(fin_20), 2), ROUND(SUM(fin_30), 2)
+FROM by_owner
+ORDER BY ord ASC
+""",
+            overrides=[
+                {"matcher": {"id": "byName", "options": "ord"}, "properties": [{"id": "custom.hidden", "value": True}]},
+                unit_override("Gross Assets ($)", "currencyUSD"),
+                unit_override("Total Debts ($)", "currencyUSD"),
+                unit_override("Total Net Worth ($)", "currencyUSD"),
+                unit_override("After-Tax Fin. NW @ 15% Tax", "currencyUSD"),
+                unit_override("After-Tax Fin. NW @ 20% Tax", "currencyUSD"),
+                unit_override("After-Tax Fin. NW @ 30% Tax", "currencyUSD"),
+            ],
+        ),
     ]
 
     variables = [

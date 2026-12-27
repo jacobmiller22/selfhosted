@@ -776,6 +776,150 @@
       "options": {
         "showHeader": true
       }
+    },
+    {
+      "id": 409,
+      "title": "Mortgage Interest Saved by Extra Monthly Payment",
+      "description": "Visual comparison of total lifetime mortgage interest saved by paying +$250, +$500, +$1,000, or +$2,000 extra each month.",
+      "type": "bargauge",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 30
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH RECURSIVE\nmtg AS (\n  SELECT\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.account_type = 'mortgage'\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n  LIMIT 1\n),\npresets(ord, label, extra) AS (\n  SELECT 0, '+$0/mo (Baseline)', 0.0\n  UNION ALL SELECT 1, '+$250/mo Extra', 250.0\n  UNION ALL SELECT 2, '+$500/mo Extra', 500.0\n  UNION ALL SELECT 3, '+$1,000/mo Extra', 1000.0\n  UNION ALL SELECT 4, '+$2,000/mo Extra', 2000.0\n),\nsim(ord, label, extra, m, bal, cum_int) AS (\n  SELECT p.ord, p.label, p.extra, 0, mtg.bal0, 0.0\n  FROM presets p CROSS JOIN mtg\n  UNION ALL\n  SELECT\n    s.ord,\n    s.label,\n    s.extra,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (mtg.apr_pct / 100.0) / 12.0) - (mtg.base_pmt + s.extra)),\n    s.cum_int + (s.bal * (mtg.apr_pct / 100.0) / 12.0)\n  FROM sim s CROSS JOIN mtg\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nagg AS (\n  SELECT ord, label, MAX(cum_int) AS total_int\n  FROM sim\n  GROUP BY ord, label\n),\nbase AS (\n  SELECT total_int AS base_int FROM agg WHERE ord = 0\n)\nSELECT\n  a.label AS \"Extra Payment\",\n  ROUND(MAX(0.0, b.base_int - a.total_int), 2) AS \"Interest Saved ($)\"\nFROM agg a, base b\nWHERE a.ord > 0\nORDER BY a.ord ASC",
+          "rawQueryText": "WITH RECURSIVE\nmtg AS (\n  SELECT\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.account_type = 'mortgage'\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n  LIMIT 1\n),\npresets(ord, label, extra) AS (\n  SELECT 0, '+$0/mo (Baseline)', 0.0\n  UNION ALL SELECT 1, '+$250/mo Extra', 250.0\n  UNION ALL SELECT 2, '+$500/mo Extra', 500.0\n  UNION ALL SELECT 3, '+$1,000/mo Extra', 1000.0\n  UNION ALL SELECT 4, '+$2,000/mo Extra', 2000.0\n),\nsim(ord, label, extra, m, bal, cum_int) AS (\n  SELECT p.ord, p.label, p.extra, 0, mtg.bal0, 0.0\n  FROM presets p CROSS JOIN mtg\n  UNION ALL\n  SELECT\n    s.ord,\n    s.label,\n    s.extra,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (mtg.apr_pct / 100.0) / 12.0) - (mtg.base_pmt + s.extra)),\n    s.cum_int + (s.bal * (mtg.apr_pct / 100.0) / 12.0)\n  FROM sim s CROSS JOIN mtg\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nagg AS (\n  SELECT ord, label, MAX(cum_int) AS total_int\n  FROM sim\n  GROUP BY ord, label\n),\nbase AS (\n  SELECT total_int AS base_int FROM agg WHERE ord = 0\n)\nSELECT\n  a.label AS \"Extra Payment\",\n  ROUND(MAX(0.0, b.base_int - a.total_int), 2) AS \"Interest Saved ($)\"\nFROM agg a, base b\nWHERE a.ord > 0\nORDER BY a.ord ASC",
+          "queryText": "WITH RECURSIVE\nmtg AS (\n  SELECT\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.account_type = 'mortgage'\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n  LIMIT 1\n),\npresets(ord, label, extra) AS (\n  SELECT 0, '+$0/mo (Baseline)', 0.0\n  UNION ALL SELECT 1, '+$250/mo Extra', 250.0\n  UNION ALL SELECT 2, '+$500/mo Extra', 500.0\n  UNION ALL SELECT 3, '+$1,000/mo Extra', 1000.0\n  UNION ALL SELECT 4, '+$2,000/mo Extra', 2000.0\n),\nsim(ord, label, extra, m, bal, cum_int) AS (\n  SELECT p.ord, p.label, p.extra, 0, mtg.bal0, 0.0\n  FROM presets p CROSS JOIN mtg\n  UNION ALL\n  SELECT\n    s.ord,\n    s.label,\n    s.extra,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (mtg.apr_pct / 100.0) / 12.0) - (mtg.base_pmt + s.extra)),\n    s.cum_int + (s.bal * (mtg.apr_pct / 100.0) / 12.0)\n  FROM sim s CROSS JOIN mtg\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nagg AS (\n  SELECT ord, label, MAX(cum_int) AS total_int\n  FROM sim\n  GROUP BY ord, label\n),\nbase AS (\n  SELECT total_int AS base_int FROM agg WHERE ord = 0\n)\nSELECT\n  a.label AS \"Extra Payment\",\n  ROUND(MAX(0.0, b.base_int - a.total_int), 2) AS \"Interest Saved ($)\"\nFROM agg a, base b\nWHERE a.ord > 0\nORDER BY a.ord ASC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 100000,
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 25000
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "displayMode": "gradient",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": true
+        },
+        "showUnfilled": true
+      }
+    },
+    {
+      "id": 410,
+      "title": "Mortgage Extra-Payment Scenarios Side-by-Side (+$0 to +$2,000/mo)",
+      "description": "Compares all 5 mortgage extra-payment levels at once: monthly payment, years to payoff, months saved, total remaining interest, and interest saved.",
+      "type": "table",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 30
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH RECURSIVE\nmtg AS (\n  SELECT\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.account_type = 'mortgage'\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n  LIMIT 1\n),\npresets(ord, label, extra) AS (\n  SELECT 0, '+$0/mo (Baseline)', 0.0\n  UNION ALL SELECT 1, '+$250/mo', 250.0\n  UNION ALL SELECT 2, '+$500/mo', 500.0\n  UNION ALL SELECT 3, '+$1,000/mo', 1000.0\n  UNION ALL SELECT 4, '+$2,000/mo', 2000.0\n),\nsim(ord, label, extra, m, bal, cum_int) AS (\n  SELECT p.ord, p.label, p.extra, 0, mtg.bal0, 0.0\n  FROM presets p CROSS JOIN mtg\n  UNION ALL\n  SELECT\n    s.ord,\n    s.label,\n    s.extra,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (mtg.apr_pct / 100.0) / 12.0) - (mtg.base_pmt + s.extra)),\n    s.cum_int + (s.bal * (mtg.apr_pct / 100.0) / 12.0)\n  FROM sim s CROSS JOIN mtg\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nagg AS (\n  SELECT ord, label, extra, MAX(m) AS mos, MAX(cum_int) AS total_int\n  FROM sim\n  GROUP BY ord, label, extra\n),\nbase AS (\n  SELECT mos AS base_mos, total_int AS base_int FROM agg WHERE ord = 0\n)\nSELECT\n  a.label AS \"Extra Payment\",\n  ROUND(mtg.base_pmt + a.extra, 2) AS \"Total Pay/mo\",\n  ROUND(a.mos / 12.0, 1) AS \"Years Left\",\n  b.base_mos - a.mos AS \"Months Saved\",\n  ROUND(a.total_int, 2) AS \"Total Interest ($)\",\n  ROUND(MAX(0.0, b.base_int - a.total_int), 2) AS \"Interest Saved ($)\"\nFROM agg a, base b, mtg\nORDER BY a.ord ASC",
+          "rawQueryText": "WITH RECURSIVE\nmtg AS (\n  SELECT\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.account_type = 'mortgage'\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n  LIMIT 1\n),\npresets(ord, label, extra) AS (\n  SELECT 0, '+$0/mo (Baseline)', 0.0\n  UNION ALL SELECT 1, '+$250/mo', 250.0\n  UNION ALL SELECT 2, '+$500/mo', 500.0\n  UNION ALL SELECT 3, '+$1,000/mo', 1000.0\n  UNION ALL SELECT 4, '+$2,000/mo', 2000.0\n),\nsim(ord, label, extra, m, bal, cum_int) AS (\n  SELECT p.ord, p.label, p.extra, 0, mtg.bal0, 0.0\n  FROM presets p CROSS JOIN mtg\n  UNION ALL\n  SELECT\n    s.ord,\n    s.label,\n    s.extra,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (mtg.apr_pct / 100.0) / 12.0) - (mtg.base_pmt + s.extra)),\n    s.cum_int + (s.bal * (mtg.apr_pct / 100.0) / 12.0)\n  FROM sim s CROSS JOIN mtg\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nagg AS (\n  SELECT ord, label, extra, MAX(m) AS mos, MAX(cum_int) AS total_int\n  FROM sim\n  GROUP BY ord, label, extra\n),\nbase AS (\n  SELECT mos AS base_mos, total_int AS base_int FROM agg WHERE ord = 0\n)\nSELECT\n  a.label AS \"Extra Payment\",\n  ROUND(mtg.base_pmt + a.extra, 2) AS \"Total Pay/mo\",\n  ROUND(a.mos / 12.0, 1) AS \"Years Left\",\n  b.base_mos - a.mos AS \"Months Saved\",\n  ROUND(a.total_int, 2) AS \"Total Interest ($)\",\n  ROUND(MAX(0.0, b.base_int - a.total_int), 2) AS \"Interest Saved ($)\"\nFROM agg a, base b, mtg\nORDER BY a.ord ASC",
+          "queryText": "WITH RECURSIVE\nmtg AS (\n  SELECT\n    d.principal_usd AS bal0,\n    d.apr_pct,\n    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt\n  FROM v_debt_inventory d\n  WHERE d.pay_in_full_monthly = 0\n    AND d.account_type = 'mortgage'\n    AND d.principal_usd > 0\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(d.owner, 'joint')) = LOWER('$owner'))\n  LIMIT 1\n),\npresets(ord, label, extra) AS (\n  SELECT 0, '+$0/mo (Baseline)', 0.0\n  UNION ALL SELECT 1, '+$250/mo', 250.0\n  UNION ALL SELECT 2, '+$500/mo', 500.0\n  UNION ALL SELECT 3, '+$1,000/mo', 1000.0\n  UNION ALL SELECT 4, '+$2,000/mo', 2000.0\n),\nsim(ord, label, extra, m, bal, cum_int) AS (\n  SELECT p.ord, p.label, p.extra, 0, mtg.bal0, 0.0\n  FROM presets p CROSS JOIN mtg\n  UNION ALL\n  SELECT\n    s.ord,\n    s.label,\n    s.extra,\n    s.m + 1,\n    MAX(0.0, s.bal + (s.bal * (mtg.apr_pct / 100.0) / 12.0) - (mtg.base_pmt + s.extra)),\n    s.cum_int + (s.bal * (mtg.apr_pct / 100.0) / 12.0)\n  FROM sim s CROSS JOIN mtg\n  WHERE s.bal > 0.01 AND s.m < 360\n),\nagg AS (\n  SELECT ord, label, extra, MAX(m) AS mos, MAX(cum_int) AS total_int\n  FROM sim\n  GROUP BY ord, label, extra\n),\nbase AS (\n  SELECT mos AS base_mos, total_int AS base_int FROM agg WHERE ord = 0\n)\nSELECT\n  a.label AS \"Extra Payment\",\n  ROUND(mtg.base_pmt + a.extra, 2) AS \"Total Pay/mo\",\n  ROUND(a.mos / 12.0, 1) AS \"Years Left\",\n  b.base_mos - a.mos AS \"Months Saved\",\n  ROUND(a.total_int, 2) AS \"Total Interest ($)\",\n  ROUND(MAX(0.0, b.base_int - a.total_int), 2) AS \"Interest Saved ($)\"\nFROM agg a, base b, mtg\nORDER BY a.ord ASC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total Pay/mo"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Total Interest ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Interest Saved ($)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
     }
   ],
   "refresh": "",

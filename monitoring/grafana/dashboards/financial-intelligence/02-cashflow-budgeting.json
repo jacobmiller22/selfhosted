@@ -891,6 +891,108 @@
         },
         "showUnfilled": true
       }
+    },
+    {
+      "id": 211,
+      "title": "Cash Flow Across Time Windows (30d / 60d / 90d / 180d / 365d Monthly Avg)",
+      "description": "Compares your average monthly income, everyday bills, spread-out big repairs, leftover cash, and cash savings rate across 5 lookback windows side-by-side (no need to flip Lookback Days).",
+      "type": "table",
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 31
+      },
+      "datasource": {
+        "type": "frser-sqlite-datasource",
+        "uid": "actual-sqlite"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "frser-sqlite-datasource",
+            "uid": "actual-sqlite"
+          },
+          "format": "table",
+          "queryType": "table",
+          "rawSql": "WITH anchor AS (\n  SELECT\n    MIN(\n      COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)),\n      CAST(strftime('%Y%m%d', 'now') AS INTEGER)\n    ) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nwindows(ord, label, days) AS (\n  SELECT 1, 'Last 30 Days', 30\n  UNION ALL SELECT 2, 'Last 60 Days', 60\n  UNION ALL SELECT 3, 'Last 90 Days (Default)', 90\n  UNION ALL SELECT 4, 'Last 180 Days (6 Mo)', 180\n  UNION ALL SELECT 5, 'Last 365 Days (1 Yr)', 365\n),\ncapex AS (\n  SELECT\n    COALESCE(SUM(MAX(0.0, (-t.amount / 100.0)) / MAX(1.0, CAST(COALESCE(mc.amortize_months, 60) AS REAL))), 0.0) AS capex_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.spend_tier = 'capex_amortized'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\nwin_flow AS (\n  SELECT\n    w.ord,\n    w.label,\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(LOWER(CASE WHEN LOWER(COALESCE(mc.owner, 'joint')) = 'joint' THEN COALESCE(ma.owner, 'joint') ELSE mc.owner END), 'joint')) = LOWER('$owner')) THEN t.amount ELSE 0 END) / 100.0, 0.0) * (30.4375 / w.days) AS inc_mo,\n    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner')) AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier') AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group') THEN t.amount ELSE 0 END) / 100.0, 0.0) * (30.4375 / w.days) AS burn_mo\n  FROM windows w\n  CROSS JOIN anchor_dt ad\n  LEFT JOIN transactions t\n    ON t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (w.days - 1) || ' day')) AS INTEGER)\n    AND t.date <= ad.max_d\n    AND COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  LEFT JOIN accounts a ON t.acct = a.id AND COALESCE(a.tombstone, 0) = 0 AND COALESCE(a.offbudget, 0) = 0\n  LEFT JOIN meta_accounts ma ON ma.account_id = t.acct\n  LEFT JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  WHERE (t.id IS NULL OR (a.id IS NOT NULL AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')))\n  GROUP BY w.ord, w.label, w.days\n)\nSELECT\n  wf.label AS \"Time Window\",\n  ROUND(wf.inc_mo, 2) AS \"Avg Income ($/mo)\",\n  ROUND(wf.burn_mo, 2) AS \"Everyday Bills ($/mo)\",\n  ROUND(cx.capex_mo, 2) AS \"Big Repairs Reserve ($/mo)\",\n  ROUND(wf.inc_mo - wf.burn_mo - cx.capex_mo, 2) AS \"Leftover Cash ($/mo)\",\n  ROUND(CASE WHEN wf.inc_mo > 0 THEN ((wf.inc_mo - wf.burn_mo) / wf.inc_mo) * 100.0 ELSE 0.0 END, 1) AS \"Cash Savings Rate (%)\"\nFROM win_flow wf\nCROSS JOIN capex cx\nORDER BY wf.ord ASC",
+          "rawQueryText": "WITH anchor AS (\n  SELECT\n    MIN(\n      COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)),\n      CAST(strftime('%Y%m%d', 'now') AS INTEGER)\n    ) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nwindows(ord, label, days) AS (\n  SELECT 1, 'Last 30 Days', 30\n  UNION ALL SELECT 2, 'Last 60 Days', 60\n  UNION ALL SELECT 3, 'Last 90 Days (Default)', 90\n  UNION ALL SELECT 4, 'Last 180 Days (6 Mo)', 180\n  UNION ALL SELECT 5, 'Last 365 Days (1 Yr)', 365\n),\ncapex AS (\n  SELECT\n    COALESCE(SUM(MAX(0.0, (-t.amount / 100.0)) / MAX(1.0, CAST(COALESCE(mc.amortize_months, 60) AS REAL))), 0.0) AS capex_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.spend_tier = 'capex_amortized'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\nwin_flow AS (\n  SELECT\n    w.ord,\n    w.label,\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(LOWER(CASE WHEN LOWER(COALESCE(mc.owner, 'joint')) = 'joint' THEN COALESCE(ma.owner, 'joint') ELSE mc.owner END), 'joint')) = LOWER('$owner')) THEN t.amount ELSE 0 END) / 100.0, 0.0) * (30.4375 / w.days) AS inc_mo,\n    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner')) AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier') AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group') THEN t.amount ELSE 0 END) / 100.0, 0.0) * (30.4375 / w.days) AS burn_mo\n  FROM windows w\n  CROSS JOIN anchor_dt ad\n  LEFT JOIN transactions t\n    ON t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (w.days - 1) || ' day')) AS INTEGER)\n    AND t.date <= ad.max_d\n    AND COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  LEFT JOIN accounts a ON t.acct = a.id AND COALESCE(a.tombstone, 0) = 0 AND COALESCE(a.offbudget, 0) = 0\n  LEFT JOIN meta_accounts ma ON ma.account_id = t.acct\n  LEFT JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  WHERE (t.id IS NULL OR (a.id IS NOT NULL AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')))\n  GROUP BY w.ord, w.label, w.days\n)\nSELECT\n  wf.label AS \"Time Window\",\n  ROUND(wf.inc_mo, 2) AS \"Avg Income ($/mo)\",\n  ROUND(wf.burn_mo, 2) AS \"Everyday Bills ($/mo)\",\n  ROUND(cx.capex_mo, 2) AS \"Big Repairs Reserve ($/mo)\",\n  ROUND(wf.inc_mo - wf.burn_mo - cx.capex_mo, 2) AS \"Leftover Cash ($/mo)\",\n  ROUND(CASE WHEN wf.inc_mo > 0 THEN ((wf.inc_mo - wf.burn_mo) / wf.inc_mo) * 100.0 ELSE 0.0 END, 1) AS \"Cash Savings Rate (%)\"\nFROM win_flow wf\nCROSS JOIN capex cx\nORDER BY wf.ord ASC",
+          "queryText": "WITH anchor AS (\n  SELECT\n    MIN(\n      COALESCE(MAX(date), CAST(strftime('%Y%m%d', 'now') AS INTEGER)),\n      CAST(strftime('%Y%m%d', 'now') AS INTEGER)\n    ) AS max_d\n  FROM transactions\n  WHERE COALESCE(tombstone, 0) = 0\n),\nanchor_dt AS (\n  SELECT\n    max_d,\n    substr(CAST(max_d AS TEXT), 1, 4) || '-' || substr(CAST(max_d AS TEXT), 5, 2) || '-' || substr(CAST(max_d AS TEXT), 7, 2) AS max_iso,\n    CAST(substr(CAST(max_d AS TEXT), 1, 6) AS INTEGER) AS max_month\n  FROM anchor\n),\nwindows(ord, label, days) AS (\n  SELECT 1, 'Last 30 Days', 30\n  UNION ALL SELECT 2, 'Last 60 Days', 60\n  UNION ALL SELECT 3, 'Last 90 Days (Default)', 90\n  UNION ALL SELECT 4, 'Last 180 Days (6 Mo)', 180\n  UNION ALL SELECT 5, 'Last 365 Days (1 Yr)', 365\n),\ncapex AS (\n  SELECT\n    COALESCE(SUM(MAX(0.0, (-t.amount / 100.0)) / MAX(1.0, CAST(COALESCE(mc.amortize_months, 60) AS REAL))), 0.0) AS capex_mo\n  FROM transactions t\n  JOIN accounts a ON t.acct = a.id\n  JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  CROSS JOIN anchor_dt ad\n  WHERE COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n    AND COALESCE(a.tombstone, 0) = 0\n    AND COALESCE(a.offbudget, 0) = 0\n    AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')\n    AND mc.spend_tier = 'capex_amortized'\n    AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner'))\n    AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group')\n    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)\n    AND t.date <= ad.max_d\n),\nwin_flow AS (\n  SELECT\n    w.ord,\n    w.label,\n    COALESCE(SUM(CASE WHEN mc.is_income = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(LOWER(CASE WHEN LOWER(COALESCE(mc.owner, 'joint')) = 'joint' THEN COALESCE(ma.owner, 'joint') ELSE mc.owner END), 'joint')) = LOWER('$owner')) THEN t.amount ELSE 0 END) / 100.0, 0.0) * (30.4375 / w.days) AS inc_mo,\n    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND (LOWER('$owner') = 'all' OR LOWER(COALESCE(mc.owner, 'joint')) = LOWER('$owner')) AND (LOWER('$spend_tier') = 'all' OR mc.spend_tier = '$spend_tier') AND ('$category_group' = '__ALL__' OR mc.group_name = '$category_group') THEN t.amount ELSE 0 END) / 100.0, 0.0) * (30.4375 / w.days) AS burn_mo\n  FROM windows w\n  CROSS JOIN anchor_dt ad\n  LEFT JOIN transactions t\n    ON t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (w.days - 1) || ' day')) AS INTEGER)\n    AND t.date <= ad.max_d\n    AND COALESCE(t.tombstone, 0) = 0 AND (t.isParent IS NULL OR t.isParent = 0)\n  LEFT JOIN accounts a ON t.acct = a.id AND COALESCE(a.tombstone, 0) = 0 AND COALESCE(a.offbudget, 0) = 0\n  LEFT JOIN meta_accounts ma ON ma.account_id = t.acct\n  LEFT JOIN meta_categories mc ON t.category = mc.category_id\n  LEFT JOIN payees p ON t.description = p.id\n  WHERE (t.id IS NULL OR (a.id IS NOT NULL AND t.transferred_id IS NULL AND (p.transfer_acct IS NULL OR p.transfer_acct = '')))\n  GROUP BY w.ord, w.label, w.days\n)\nSELECT\n  wf.label AS \"Time Window\",\n  ROUND(wf.inc_mo, 2) AS \"Avg Income ($/mo)\",\n  ROUND(wf.burn_mo, 2) AS \"Everyday Bills ($/mo)\",\n  ROUND(cx.capex_mo, 2) AS \"Big Repairs Reserve ($/mo)\",\n  ROUND(wf.inc_mo - wf.burn_mo - cx.capex_mo, 2) AS \"Leftover Cash ($/mo)\",\n  ROUND(CASE WHEN wf.inc_mo > 0 THEN ((wf.inc_mo - wf.burn_mo) / wf.inc_mo) * 100.0 ELSE 0.0 END, 1) AS \"Cash Savings Rate (%)\"\nFROM win_flow wf\nCROSS JOIN capex cx\nORDER BY wf.ord ASC",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Avg Income ($/mo)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Everyday Bills ($/mo)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Big Repairs Reserve ($/mo)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Leftover Cash ($/mo)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Cash Savings Rate (%)"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true
+      }
     }
   ],
   "refresh": "",
