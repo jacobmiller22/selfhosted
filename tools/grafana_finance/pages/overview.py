@@ -515,11 +515,11 @@ FROM debt, meta_household_profile hp
 UNION ALL
 SELECT
   4,
-  printf('Emergency Fund (%.0f mo Tight Budget + Health Ins.)', hp.emergency_fund_target_months),
-  ROUND(cash.runway_cash, 2),
+  printf('Emergency Fund (%.0f mo Tight Budget + Health Ins., Excl. Buffer)', hp.emergency_fund_target_months),
+  ROUND(MAX(0.0, cash.runway_cash - burn.core_mo), 2),
   ROUND(MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)), 2),
-  ROUND(MAX(0.0, MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) - cash.runway_cash), 2),
-  CASE WHEN cash.runway_cash >= MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) THEN '🟢 FUNDED' ELSE '🟡 BUILD SAVINGS' END
+  ROUND(MAX(0.0, MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) - MAX(0.0, cash.runway_cash - burn.core_mo)), 2),
+  CASE WHEN MAX(0.0, cash.runway_cash - burn.core_mo) >= MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) THEN '🟢 FUNDED' ELSE '🟡 BUILD SAVINGS' END
 FROM cash, burn, meta_household_profile hp
 UNION ALL
 SELECT

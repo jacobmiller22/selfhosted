@@ -445,7 +445,7 @@ ORDER BY "Loss ($)" ASC
         bargauge_panel(
             panel_id=507,
             title="Safety & Financial Independence Milestones (%)",
-            description="How close you are to your Emergency Fund, High-Interest Debt Freedom, 5-Year Early-Retirement Bridge, Lean FIRE, and Core FIRE ($swr_pct% withdrawal rule).",
+            description="How close you are to your Emergency Fund (excluding 1-mo checking buffer), High-Interest Debt Freedom, 5-Year Invested Bridge (excluding Emergency Fund), Lean FIRE, and Core FIRE ($swr_pct% withdrawal rule).",
             grid_pos={"h": 8, "w": 12, "x": 12, "y": 21},
             unit="percent",
             min_val=0,
@@ -470,7 +470,7 @@ port AS (
     ), 0.0) AS inv_after_tax,
     COALESCE(SUM(
       CASE
-        WHEN side = 'asset' AND liquidity_tier IN ('T0_instant','T1_near_cash','T2_taxable_liquid','T3_penalty_accessible') AND early_withdrawal_penalty_pct = 0.0 THEN
+        WHEN side = 'asset' AND include_in_fire_portfolio = 1 AND liquidity_tier IN ('T2_taxable_liquid','T3_penalty_accessible') AND early_withdrawal_penalty_pct = 0.0 THEN
           CASE WHEN tax_treatment = 'pre_tax_deferred' THEN balance_usd * (1.0 - ({haircut} / 100.0)) ELSE balance_usd END
         ELSE 0.0
       END
@@ -484,17 +484,18 @@ high_debt AS (
 ),
 targets AS (
   SELECT
+    sb.normal_burn AS core_mo,
     MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * sb.austerity_cobra_burn) AS ef_target,
     COALESCE(hp.fire_lean_annual_usd, MAX(12000.0, sb.austerity_burn * 12.0)) AS lean_yr,
     COALESCE(hp.fire_core_annual_usd, MAX(24000.0, sb.normal_burn * 12.0)) AS core_yr
   FROM selected_burn sb
   CROSS JOIN meta_household_profile hp
 )
-SELECT '1. Calibrated Emergency Fund' AS "Milestone", ROUND(MIN(100.0, (MAX(0.0, p.runway_cash) / MAX(1.0, t.ef_target)) * 100.0), 1) AS "Progress (%)" FROM port p, targets t
+SELECT '1. Emergency Fund (Excl. 1-Mo Buffer)' AS "Milestone", ROUND(MIN(100.0, (MAX(0.0, p.runway_cash - t.core_mo) / MAX(1.0, t.ef_target)) * 100.0), 1) AS "Progress (%)" FROM port p, targets t
 UNION ALL
 SELECT '2. High-APR Debt Free', CASE WHEN hd.high_usd <= 0.01 THEN 100.0 ELSE 0.0 END FROM high_debt hd
 UNION ALL
-SELECT '3. 5-Yr Penalty-Free FIRE Bridge', ROUND(MIN(100.0, (MAX(0.0, p.bridge_usd) / MAX(1.0, t.core_yr * 5.0)) * 100.0), 1) FROM port p, targets t
+SELECT '3. 5-Yr Invested Bridge (Excl. EF)', ROUND(MIN(100.0, (MAX(0.0, p.bridge_usd) / MAX(1.0, t.core_yr * 5.0)) * 100.0), 1) FROM port p, targets t
 UNION ALL
 SELECT '4. Lean FIRE (After-Tax @ SWR)', ROUND(MIN(100.0, (MAX(0.0, p.inv_after_tax) / MAX(1.0, t.lean_yr / {swr})) * 100.0), 1) FROM port p, targets t
 UNION ALL

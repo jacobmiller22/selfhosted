@@ -20,7 +20,7 @@ SHARED_NAV_LINKS = [
         "tags": ["fin-intel"],
         "targetBlank": False,
         "title": "Financial Intelligence",
-        "tooltip": "Navigate across all 6 Financial Intelligence dashboards",
+        "tooltip": "Navigate across all 7 Financial Intelligence dashboards",
         "type": "dashboards",
     }
 ]

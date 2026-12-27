@@ -113,11 +113,11 @@ WHERE v.is_closed = 0
   AND {tax_v}
 """,
         ),
-        # 4. Penalty-Free Bridge Assets (Pre-59.5)
+        # 4. Penalty-Free Bridge Assets (Pre-59.5, Excl. Emergency Cash)
         stat_panel(
             panel_id=304,
-            title="Penalty-Free Accessible Assets (Usable Before Age 59.5)",
-            description="Cash and investments you can access before age 59.5 with 0% early-withdrawal penalty (checking, savings, brokerage, Roth contributions, HSA/457b).",
+            title="Penalty-Free Invested Bridge (Excl. Emergency Cash)",
+            description="Investments you can access before age 59.5 with 0% early penalty (taxable brokerage, Roth IRAs, HSA, 457b) — excludes checking and your Emergency Fund so safety cash never inflates progress.",
             grid_pos={"h": 4, "w": 6, "x": 18, "y": 3},
             thresholds=[
                 {"color": "yellow", "value": None},
@@ -129,7 +129,8 @@ SELECT
 FROM v_account_classification v
 WHERE v.is_closed = 0
   AND v.side = 'asset'
-  AND v.liquidity_tier IN ('T0_instant', 'T1_near_cash', 'T2_taxable_liquid', 'T3_penalty_accessible')
+  AND v.include_in_fire_portfolio = 1
+  AND v.liquidity_tier IN ('T2_taxable_liquid', 'T3_penalty_accessible')
   AND v.early_withdrawal_penalty_pct = 0.0
   AND {own_v}
   AND {liq_v}

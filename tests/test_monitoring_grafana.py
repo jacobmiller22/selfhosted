@@ -364,6 +364,7 @@ class TestFinancialIntelligenceDashboardSuite(unittest.TestCase):
         "04-debt-liabilities.json": "fin-04-debt",
         "05-stress-test-fire.json": "fin-05-stress-fire",
         "06-life-strategy-lenses.json": "fin-06-lenses",
+        "07-emergency-fund.json": "fin-07-emergency-fund",
     }
 
     @classmethod
@@ -512,6 +513,8 @@ class TestFinancialIntelligenceDashboardSuite(unittest.TestCase):
             "$target_retirement_age": "55",
             "$retirement_annual_spend": "65000",
             "$annual_experience_budget": "5000",
+            "$ef_target_months": "6",
+            "$ef_burn_basis": "austerity_cobra",
         }
 
         executed_queries = 0
@@ -551,8 +554,22 @@ class TestFinancialIntelligenceDashboardSuite(unittest.TestCase):
                     if filename == "06-life-strategy-lenses.json" and p.get("id") == 609:
                         self.assertEqual(len(rows), 4, "Page 06 panel 609 must return 4 tax hygiene checks")
 
-        self.assertGreaterEqual(executed_queries, 55, f"Expected >= 55 queries executed across 6 pages, got {executed_queries}")
+        self.assertGreaterEqual(executed_queries, 65, f"Expected >= 65 queries executed across 7 pages, got {executed_queries}")
         con.close()
+
+    def test_emergency_fund_not_double_counted_in_bridge_metrics(self):
+        p3 = next(p for p in self.dashboards["03-assets-liquidity-tax.json"]["panels"] if p.get("id") == 304)
+        p3_sql = p3["targets"][0]["rawQueryText"]
+        self.assertIn("include_in_fire_portfolio = 1", p3_sql)
+        self.assertNotIn("T0_instant", p3_sql)
+        self.assertNotIn("T1_near_cash", p3_sql)
+
+        p5 = next(p for p in self.dashboards["05-stress-test-fire.json"]["panels"] if p.get("id") == 507)
+        p5_sql = p5["targets"][0]["rawQueryText"]
+        bridge_line = next(l for l in p5_sql.splitlines() if "bridge_usd" in l or "T2_taxable_liquid" in l)
+        self.assertIn("include_in_fire_portfolio = 1", bridge_line)
+        self.assertNotIn("T0_instant", bridge_line)
+        self.assertNotIn("T1_near_cash", bridge_line)
 
 
 class TestBTCUpDownDashboards(unittest.TestCase):

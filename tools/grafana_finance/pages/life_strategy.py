@@ -86,7 +86,7 @@ base AS (
     cp.taxable_brok_usd,
     cp.runway_cash_usd,
     MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (f.austerity_burn_mo + hp.monthly_cobra_usd)) AS strict_ef_usd,
-    MAX(0.0, cp.runway_cash_usd - MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (f.austerity_burn_mo + hp.monthly_cobra_usd))) AS excess_cash_usd,
+    MAX(0.0, cp.runway_cash_usd - f.core_burn_mo - MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (f.austerity_burn_mo + hp.monthly_cobra_usd))) AS excess_cash_usd,
     MAX(0.0, f.net_income_mo - f.core_burn_mo - cx.capex_mo) AS fcf_mo,
     pb.k401_mo + pb.match_mo + pb.hsa_mo AS payday_ret_mo,
     pb.k401_unused_mo,
@@ -247,7 +247,7 @@ FROM ytd_exp y
         stat_panel(
             panel_id=605,
             title="Years Until Side-Fund Can Pay Off Mortgage",
-            description="Years until your Taxable Brokerage + Extra Cash (above your 6-month emergency fund) grows large enough to wipe out the mortgage if you ever choose to.",
+            description="Years until your Taxable Brokerage + Truly Free Cash (above BOTH your 1-month checking buffer and locked 6-month Emergency Fund) grows large enough to wipe out the mortgage if you ever choose to.",
             grid_pos={"h": 5, "w": 6, "x": 18, "y": 4},
             unit="suffix: yrs",
             thresholds=[

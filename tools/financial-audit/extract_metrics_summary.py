@@ -1740,7 +1740,10 @@ def _compute_life_strategy_lenses(
         float(profile["emergency_fund_floor_usd"]),
         float(profile["emergency_fund_target_months"]) * float(cashflow["monthly_austerity_plus_cobra_usd"]),
     )
-    excess_cash = max(0.0, deployable_runway_cash - strict_ef)
+    excess_cash = max(
+        0.0,
+        deployable_runway_cash - float(cashflow["monthly_core_burn_usd"]) - strict_ef,
+    )
     starting_side_fund = taxable_brok + excess_cash
 
     mortgages = [
@@ -1923,8 +1926,8 @@ def extract_metrics_summary(
             a["after_tax_balance_usd"]
             for a in accounts
             if a["side"] == "asset"
-            and a["liquidity_tier"]
-            in ("T0_instant", "T1_near_cash", "T2_taxable_liquid", "T3_penalty_accessible")
+            and a["include_in_fire_portfolio"]
+            and a["liquidity_tier"] in ("T2_taxable_liquid", "T3_penalty_accessible")
             and a["early_withdrawal_penalty_pct"] == 0.0
         )
         gross_t0_t1 = sum(
