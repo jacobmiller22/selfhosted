@@ -15,6 +15,7 @@ from ..common import (
     pie_panel,
     stat_panel,
     table_panel,
+    text_guide_panel,
     timeseries_panel,
     unit_override,
     var_custom,
@@ -32,12 +33,27 @@ def build_cashflow_dashboard() -> dict[str, Any]:
     lookback_real = "CAST('$lookback_days' AS REAL)"
 
     panels = [
+        # 0. Plain-English Quick-Reference Guide
+        text_guide_panel(
+            panel_id=200,
+            title="Plain-English Guide: Cash Flow & Spending",
+            description="Quick translation of spending and budget terms on this page. Hover any panel's (i) icon for details.",
+            h=3,
+            y=0,
+            content="""
+**Quick Glossary** — Hover any panel's **(i)** icon for details:
+- **Everyday Bills (Core Spend)** vs. **Big Irregular Repairs (CapEx)**: Everyday bills are recurring life costs (groceries, mortgage, utilities). Big one-off repairs (like a car repair) are spread out over years so they don't make normal months look artificially expensive.
+- **Monthly Budget Envelopes**: Shows your real Actual Budget rollover balances for everyday categories only.
+- **Unusualness Score (`Z-Score`)**: Flags single transactions that are 2× or more larger than your normal spending in that category.
+- **Swinginess Score (`CV`)**: Shows which categories jump up and down the most month-to-month (good candidates for rollover funds).
+""",
+        ),
         # 1. Monthly Income (T-90D Avg) - matches ui-inspector metric-registry
         stat_panel(
             panel_id=201,
-            title="Monthly Income (T-90D Avg)",
-            description="Rolling 90-day average monthly on-budget net income (split-safe, transfers excluded; joint Income category attributes by receiving account owner).",
-            grid_pos={"h": 4, "w": 6, "x": 0, "y": 0},
+            title="Monthly Income (90-Day Avg)",
+            description="Average monthly take-home paycheck income over the last 90 days (excludes internal transfers between your own accounts).",
+            grid_pos={"h": 4, "w": 6, "x": 0, "y": 3},
             thresholds=[
                 {"color": "red", "value": None},
                 {"color": "yellow", "value": 4000},
@@ -66,9 +82,9 @@ WHERE {SPLIT_TX_GUARD}
         # 2. Monthly Operating Spend (Core Living) - matches ui-inspector metric-registry
         stat_panel(
             panel_id=202,
-            title="Monthly Operating Spend (Core Living)",
-            description="Net-of-refunds monthly core living burn normalized over the selected Lookback Days (excludes transfers, savings, and one-time CapEx).",
-            grid_pos={"h": 4, "w": 6, "x": 6, "y": 0},
+            title="Monthly Operating Spend (Everyday Bills)",
+            description="Average monthly everyday spending (after refunds) over the selected Lookback Days — excludes transfers, savings, and big one-off repairs.",
+            grid_pos={"h": 4, "w": 6, "x": 6, "y": 3},
             thresholds=[
                 {"color": "green", "value": None},
                 {"color": "yellow", "value": 6000},
@@ -102,9 +118,9 @@ WHERE {SPLIT_TX_GUARD}
         # 3. Monthly Spend: Amortized Total (Incl. CapEx) - upgraded PR #160
         stat_panel(
             panel_id=203,
-            title="Monthly All-In Cost (Incl. Amortized CapEx)",
-            description="Monthly core living burn plus TTM amortized CapEx accruals (spend_tier = capex_amortized / amortize_months).",
-            grid_pos={"h": 4, "w": 6, "x": 12, "y": 0},
+            title="Monthly All-In Cost (Bills + Spread-Out Repairs)",
+            description="Everyday monthly bills plus a smoothed monthly reserve for big irregular repairs (like vehicle repairs or home projects).",
+            grid_pos={"h": 4, "w": 6, "x": 12, "y": 3},
             thresholds=[
                 {"color": "green", "value": None},
                 {"color": "yellow", "value": 6500},
@@ -157,9 +173,9 @@ FROM core, capex
         # 4. Yearly Core Spend (TTM Net of Refunds)
         stat_panel(
             panel_id=204,
-            title="Yearly Core Spend (TTM Net)",
-            description="Trailing 365-day net core living spend (net of merchant returns and reimbursements).",
-            grid_pos={"h": 4, "w": 6, "x": 18, "y": 0},
+            title="Yearly Everyday Spending (Last 12 Months)",
+            description="Total everyday living spending over the past 365 days, after subtracting refunds and reimbursements.",
+            grid_pos={"h": 4, "w": 6, "x": 18, "y": 3},
             thresholds=[
                 {"color": "green", "value": None},
                 {"color": "yellow", "value": 72000},
@@ -168,7 +184,7 @@ FROM core, capex
             sql=f"""
 WITH {ANCHOR_CTE}
 SELECT
-  ROUND(COALESCE(-SUM(t.amount) / 100.0, 0.0), 2) AS "TTM Core Spend"
+  ROUND(COALESCE(-SUM(t.amount) / 100.0, 0.0), 2) AS "12-Month Core Spend"
 FROM transactions t
 JOIN accounts a ON t.acct = a.id
 JOIN meta_categories mc ON t.category = mc.category_id
@@ -190,9 +206,9 @@ WHERE {SPLIT_TX_GUARD}
         # 5. 12-Month Income vs Core Spend vs Net Savings Trend
         timeseries_panel(
             panel_id=205,
-            title="12-Month Cash Flow Trend (Income vs Core Burn vs Surplus)",
-            description="Monthly on-budget net income, net core living burn, and cash surplus over the trailing 12 months anchored to <= today.",
-            grid_pos={"h": 8, "w": 12, "x": 0, "y": 4},
+            title="12-Month Cash Flow Trend (Income vs. Bills vs. Leftover)",
+            description="Monthly take-home income, everyday bills, and leftover cash over the past 12 months.",
+            grid_pos={"h": 8, "w": 12, "x": 0, "y": 7},
             sql=f"""
 WITH {ANCHOR_CTE},
 monthly AS (
@@ -231,9 +247,9 @@ ORDER BY time ASC
         # 6. Cumulative Anchor-Month Spend Velocity vs 3M Pace & Budget
         timeseries_panel(
             panel_id=206,
-            title="Anchor-Month Cumulative Spend Velocity vs 3M Pace & Budget",
-            description="Cumulative daily core living spend in the latest data month compared against the 3-month trailing pace and linear monthly budget envelope.",
-            grid_pos={"h": 8, "w": 12, "x": 12, "y": 4},
+            title="This Month's Spending Pace vs. 3-Month Avg & Budget",
+            description="Day-by-day cumulative spending this month compared against your 3-month average pace and monthly budget target.",
+            grid_pos={"h": 8, "w": 12, "x": 12, "y": 7},
             sql=f"""
 WITH RECURSIVE {ANCHOR_CTE},
 month_info AS (
@@ -303,7 +319,7 @@ budget_cap AS (
 SELECT
   CAST(strftime('%s', date(mi.month_start, '+' || (d - 1) || ' days')) AS INTEGER) AS time,
   CASE WHEN d <= mi.anchor_day THEN ROUND(COALESCE((SELECT SUM(daily_spend) FROM curr_m WHERE day_num <= d), 0.0), 2) ELSE NULL END AS "Current Month Spend ($)",
-  ROUND(COALESCE((SELECT SUM(avg_daily) FROM prior_3m WHERE day_num <= d), 0.0), 2) AS "3M Trailing Pace ($)",
+  ROUND(COALESCE((SELECT SUM(avg_daily) FROM prior_3m WHERE day_num <= d), 0.0), 2) AS "3-Month Avg Pace ($)",
   ROUND((SELECT monthly_limit FROM budget_cap) * (d * 1.0 / mi.total_days), 2) AS "Linear Budget Envelope ($)"
 FROM days
 CROSS JOIN month_info mi
@@ -311,16 +327,16 @@ ORDER BY d ASC
 """,
             overrides=[
                 {"matcher": {"id": "byName", "options": "Current Month Spend ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "blue", "mode": "fixed"}}, {"id": "custom.lineWidth", "value": 3}]},
-                {"matcher": {"id": "byName", "options": "3M Trailing Pace ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "yellow", "mode": "fixed"}}]},
+                {"matcher": {"id": "byName", "options": "3-Month Avg Pace ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "yellow", "mode": "fixed"}}]},
                 {"matcher": {"id": "byName", "options": "Linear Budget Envelope ($)"}, "properties": [{"id": "color", "value": {"fixedColor": "red", "mode": "fixed"}}, {"id": "custom.lineStyle", "value": {"dash": [8, 8]}}]},
             ],
         ),
         # 7. Actual Budget Envelope Health (True Carryover Rollovers, Core-Burn Filtered)
         table_panel(
             panel_id=207,
-            title="Operational Budget Envelopes (Core-Burn, True Carryovers)",
-            description="True Actual envelope balances from v_envelope_balances filtered strictly to operational core-burn categories (include_in_core_burn = 1) so historical One-Time carryovers never distort monthly variance.",
-            grid_pos={"h": 8, "w": 14, "x": 0, "y": 12},
+            title="Monthly Budget Envelopes (Everyday Categories)",
+            description="Your real Actual Budget rollover balances for everyday categories (excludes historical one-time big purchases so deficits stay accurate).",
+            grid_pos={"h": 8, "w": 14, "x": 0, "y": 15},
             sql=f"""
 WITH {ANCHOR_CTE}
 SELECT
@@ -365,9 +381,9 @@ ORDER BY eb.available_usd ASC
         # 8. Spend Split by Tier (meta_categories.spend_tier)
         pie_panel(
             panel_id=208,
-            title="Net Spend by Tier (Selected Lookback)",
-            description="Net-of-refunds operating spend broken down by canonical meta_categories.spend_tier.",
-            grid_pos={"h": 8, "w": 10, "x": 14, "y": 12},
+            title="Spending Breakdown by Type (Selected Period)",
+            description="How your spending breaks down across fixed needs, discretionary wants, and big irregular repairs.",
+            grid_pos={"h": 8, "w": 10, "x": 14, "y": 15},
             sql=f"""
 WITH {ANCHOR_CTE}
 SELECT
@@ -397,9 +413,9 @@ ORDER BY 2 DESC
         # 9. Transaction Z-Score Outlier Radar
         table_panel(
             panel_id=209,
-            title="Transaction Z-Score Outlier Radar (Z >= 2.0)",
-            description="Flags unusually large charges (Z >= 2.0 above trailing 180-day category mean) to catch double-billing, stealth price hikes, or miscategorized items.",
-            grid_pos={"h": 8, "w": 14, "x": 0, "y": 20},
+            title="Unusually Large Transactions (2x+ Above Normal)",
+            description="Flags single charges that are much bigger than your 6-month average in that category, helping catch double-charges or surprise hikes.",
+            grid_pos={"h": 8, "w": 14, "x": 0, "y": 23},
             sql=f"""
 WITH {ANCHOR_CTE},
 stats AS (
@@ -430,7 +446,7 @@ SELECT
   mc.category_name AS "Category",
   ROUND(-t.amount / 100.0, 2) AS "Amount ($)",
   ROUND(s.avg_amt, 2) AS "Category Mean ($)",
-  ROUND(((-t.amount / 100.0) - s.avg_amt) / s.std_amt, 2) AS "Z-Score",
+  ROUND(((-t.amount / 100.0) - s.avg_amt) / s.std_amt, 2) AS "Unusualness (Z)",
   CASE
     WHEN ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 3.5 THEN '🔴 Extreme'
     WHEN ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 2.5 THEN '🟠 High'
@@ -454,7 +470,7 @@ WHERE {SPLIT_TX_GUARD}
   AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || ({lookback} - 1) || ' day')) AS INTEGER)
   AND t.date <= ad.max_d
   AND ((-t.amount / 100.0) - s.avg_amt) / s.std_amt >= 2.0
-ORDER BY "Z-Score" DESC
+ORDER BY "Unusualness (Z)" DESC
 LIMIT 20
 """,
             overrides=[
@@ -466,9 +482,9 @@ LIMIT 20
         # 10. Category Spend Volatility Index (CV)
         bargauge_panel(
             panel_id=210,
-            title="Category Spend Volatility Index (CV = StdDev / Mean)",
-            description="Predictability score over the selected Lookback Days. High CV (>1.0) categories benefit from dedicated Actual rollover sinking funds.",
-            grid_pos={"h": 8, "w": 10, "x": 14, "y": 20},
+            title="Most Unpredictable Spending Categories (Higher = Swingier)",
+            description="Measures how much each category jumps up and down month-to-month. Categories above 1.0 benefit from rollover sinking funds.",
+            grid_pos={"h": 8, "w": 10, "x": 14, "y": 23},
             unit="none",
             min_val=0,
             max_val=3.5,
@@ -485,7 +501,7 @@ SELECT
     SQRT(MAX(0.01, AVG((-t.amount/100.0)*(-t.amount/100.0)) - (AVG(-t.amount/100.0)*AVG(-t.amount/100.0))))
     / MAX(1.0, AVG(-t.amount/100.0)),
     2
-  ) AS "Volatility (CV)"
+  ) AS "Swinginess Score"
 FROM transactions t
 JOIN accounts a ON t.acct = a.id
 JOIN meta_categories mc ON t.category = mc.category_id
@@ -505,7 +521,7 @@ WHERE {SPLIT_TX_GUARD}
   AND t.date <= ad.max_d
 GROUP BY mc.category_id, mc.category_name
 HAVING COUNT(*) >= 3
-ORDER BY "Volatility (CV)" DESC
+ORDER BY "Swinginess Score" DESC
 LIMIT 12
 """,
         ),
@@ -527,7 +543,7 @@ LIMIT 12
                 ("Need Fixed", "need_fixed"),
                 ("Need Variable", "need_variable"),
                 ("Discretionary Want", "want_discretionary"),
-                ("CapEx Amortized", "capex_amortized"),
+                ("Big Irregular Repairs (CapEx)", "capex_amortized"),
                 ("Debt Service", "debt_service"),
             ],
             default_value="all",

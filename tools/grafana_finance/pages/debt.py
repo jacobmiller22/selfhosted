@@ -9,6 +9,7 @@ from ..common import (
     owner_filter,
     stat_panel,
     table_panel,
+    text_guide_panel,
     unit_override,
     var_custom,
     var_owner,
@@ -22,12 +23,27 @@ def build_debt_dashboard() -> dict[str, Any]:
     extra_pmt = "CAST('$extra_monthly_payment' AS REAL)"
 
     panels = [
+        # 0. Plain-English Quick-Reference Guide
+        text_guide_panel(
+            panel_id=400,
+            title="Plain-English Guide: Loans, Interest Rates & Pay-Off Rules",
+            description="Quick translation of loan terms on this page. Hover any panel's (i) icon for details.",
+            h=3,
+            y=0,
+            content="""
+**Quick Glossary** — Hover any panel's **(i)** icon for details:
+- **Rate % (APR)** vs. **After-Tax %**: The sticker interest rate vs. what it costs after any mortgage tax deduction.
+- **Pay-Off vs. Invest Rate (`7%`)**: If a loan charges *less* than ~7% (e.g., a 2.13% car loan), investing extra cash usually beats paying the loan off early.
+- **% Financed (LTV)**: Loan balance divided by the home or car's value (e.g., 77.7% financed = 22.3% equity).
+- **Credit Card Float**: Cards you pay in full every month ($0 interest). Watch `0%` store promos (like Synchrony) so they hit $0 before expiry!
+""",
+        ),
         # 1. Total Interest-Bearing Debt (Excl. CC Float)
         stat_panel(
             panel_id=401,
-            title="Total Interest-Bearing Debt (Excl. CC Float)",
-            description="Total principal across open non-float liabilities (mortgages, auto/student/personal loans, revolving CC balances).",
-            grid_pos={"h": 4, "w": 6, "x": 0, "y": 0},
+            title="Total Loans & Debt (Excl. Paid-Monthly Cards)",
+            description="Total balance across real loans (mortgage, auto loan, promo financing) — excludes credit cards you pay off in full every month.",
+            grid_pos={"h": 4, "w": 6, "x": 0, "y": 3},
             thresholds=[
                 {"color": "green", "value": None},
                 {"color": "yellow", "value": 50000},
@@ -44,9 +60,9 @@ WHERE d.pay_in_full_monthly = 0
         # 2. Weighted-Average Effective After-Tax APR
         stat_panel(
             panel_id=402,
-            title="Weighted-Avg Effective APR",
-            description="Principal-weighted after-tax APR across non-float debt (adjusting tax-deductible debt by household marginal tax rate).",
-            grid_pos={"h": 4, "w": 6, "x": 6, "y": 0},
+            title="Average After-Tax Interest Rate",
+            description="Average interest rate across your loans, weighted by loan size and adjusted for any mortgage tax deduction.",
+            grid_pos={"h": 4, "w": 6, "x": 6, "y": 3},
             unit="percent",
             thresholds=[
                 {"color": "green", "value": None},
@@ -70,9 +86,9 @@ WHERE d.pay_in_full_monthly = 0
         # 3. Monthly Interest Burn ($)
         stat_panel(
             panel_id=403,
-            title="Monthly Interest Burn",
-            description="Estimated monthly interest cost across all non-float liabilities (Principal * APR / 12).",
-            grid_pos={"h": 4, "w": 6, "x": 12, "y": 0},
+            title="Monthly Interest Cost",
+            description="Estimated interest charged each month across your loans (mostly mortgage interest).",
+            grid_pos={"h": 4, "w": 6, "x": 12, "y": 3},
             thresholds=[
                 {"color": "green", "value": None},
                 {"color": "yellow", "value": 500},
@@ -89,9 +105,9 @@ WHERE d.pay_in_full_monthly = 0
         # 4. High-APR Priority Debt (>= Hurdle APR)
         stat_panel(
             panel_id=404,
-            title="High-APR Priority Debt (>= Hurdle)",
-            description="Total debt principal whose effective after-tax APR meets or exceeds the selected Invest Hurdle APR % (avalanche payoff priority).",
-            grid_pos={"h": 4, "w": 6, "x": 18, "y": 0},
+            title="High-Interest Debt (Above Pay-Off Rate)",
+            description="Total loan balance charging more than your selected Pay-Off vs. Invest Rate % — pay this off before investing extra cash.",
+            grid_pos={"h": 4, "w": 6, "x": 18, "y": 3},
             thresholds=[
                 {"color": "green", "value": None},
                 {"color": "red", "value": 1},
@@ -110,9 +126,9 @@ WHERE d.pay_in_full_monthly = 0
         # 5. Credit Card Float vs Instant T0 Cash Coverage
         table_panel(
             panel_id=405,
-            title="Credit Card Float (L0) vs Instant Cash (T0) Coverage",
-            description="Verifies that 100% of pay-in-full credit card float is backed by instant T0 checking cash with zero revolving interest risk.",
-            grid_pos={"h": 7, "w": 12, "x": 0, "y": 4},
+            title="Monthly Credit Card Balance vs. Checking Cash",
+            description="Confirms your checking cash easily covers 100% of your pay-in-full credit card balances with $0 interest.",
+            grid_pos={"h": 7, "w": 12, "x": 0, "y": 7},
             sql=f"""
 WITH t0 AS (
   SELECT COALESCE(SUM(v.balance_usd), 0.0) AS cash_usd
@@ -127,11 +143,11 @@ cc AS (
   WHERE v.is_closed = 0 AND v.liquidity_tier = 'L0_revolving_float' AND {own_v}
 )
 SELECT
-  ROUND(t0.cash_usd, 2) AS "T0 Cash",
+  ROUND(t0.cash_usd, 2) AS "Checking Cash",
   cc.card_cnt AS "Cards",
-  ROUND(cc.float_usd, 2) AS "CC Float",
-  ROUND(t0.cash_usd - cc.float_usd, 2) AS "Net T0",
-  ROUND(CASE WHEN cc.float_usd > 0 THEN (t0.cash_usd / cc.float_usd) * 100.0 ELSE 100.0 END, 1) AS "Cover %",
+  ROUND(cc.float_usd, 2) AS "Card Balances",
+  ROUND(t0.cash_usd - cc.float_usd, 2) AS "Cash Left Over",
+  ROUND(CASE WHEN cc.float_usd > 0 THEN (t0.cash_usd / cc.float_usd) * 100.0 ELSE 100.0 END, 1) AS "Cash Coverage %",
   CASE
     WHEN t0.cash_usd >= cc.float_usd THEN '🟢 COVERED'
     ELSE '🔴 CRUNCH'
@@ -139,19 +155,19 @@ SELECT
 FROM t0, cc
 """,
             overrides=[
-                unit_override("T0 Cash", "currencyUSD"),
-                unit_override("CC Float", "currencyUSD"),
-                unit_override("Net T0", "currencyUSD"),
-                unit_override("Cover %", "percent"),
+                unit_override("Checking Cash", "currencyUSD"),
+                unit_override("Card Balances", "currencyUSD"),
+                unit_override("Cash Left Over", "currencyUSD"),
+                unit_override("Cash Coverage %", "percent"),
                 {"matcher": {"id": "byName", "options": "Status"}, "properties": [{"id": "custom.align", "value": "center"}]},
             ],
         ),
         # 6. Collateralized Debt & Linked-Asset LTV Monitor
         table_panel(
             panel_id=406,
-            title="Collateralized Debt & Linked-Asset Equity / LTV",
-            description="Pairs mortgages and auto loans with their linked physical assets (linked_asset_account_id) to track net equity and loan-to-value ratio.",
-            grid_pos={"h": 7, "w": 12, "x": 12, "y": 4},
+            title="Home & Auto Loans vs. Asset Value (Equity & % Financed)",
+            description="Pairs your mortgage and auto loan with the home or vehicle backing them so you can see net equity and % financed (LTV).",
+            grid_pos={"h": 7, "w": 12, "x": 12, "y": 7},
             sql=f"""
 SELECT
   d.account_name AS "Liability",
@@ -159,7 +175,7 @@ SELECT
   d.principal_usd AS "Debt Principal ($)",
   ROUND(COALESCE(a.balance_usd, 0.0), 2) AS "Asset Value ($)",
   ROUND(COALESCE(a.balance_usd, 0.0) - d.principal_usd, 2) AS "Net Equity ($)",
-  ROUND(CASE WHEN COALESCE(a.balance_usd, 0.0) > 0 THEN (d.principal_usd / a.balance_usd) * 100.0 ELSE NULL END, 1) AS "LTV (%)",
+  ROUND(CASE WHEN COALESCE(a.balance_usd, 0.0) > 0 THEN (d.principal_usd / a.balance_usd) * 100.0 ELSE NULL END, 1) AS "% Financed (LTV)",
   d.months_to_maturity AS "Months Left"
 FROM v_debt_inventory d
 LEFT JOIN v_account_classification a ON a.account_id = d.linked_asset_account_id
@@ -172,28 +188,28 @@ ORDER BY d.principal_usd DESC
                 unit_override("Debt Principal ($)", "currencyUSD"),
                 unit_override("Asset Value ($)", "currencyUSD"),
                 unit_override("Net Equity ($)", "currencyUSD"),
-                unit_override("LTV (%)", "percent"),
+                unit_override("% Financed (LTV)", "percent"),
             ],
         ),
         # 7. Complete Debt Inventory & Hurdle-Rate Verdict (Avalanche Order)
         table_panel(
             panel_id=407,
-            title="Debt Inventory & Payoff-vs-Invest Hurdle Verdict (Avalanche Order)",
-            description="Ranks all open liabilities by effective after-tax APR against the selected Invest Hurdle APR % to guide payoff vs investing decisions.",
-            grid_pos={"h": 8, "w": 24, "x": 0, "y": 11},
+            title="All Loans Ranked by Interest Rate (Pay Off vs. Invest)",
+            description="Lists every loan and credit card sorted by after-tax interest rate, comparing each against your Pay-Off vs. Invest target rate.",
+            grid_pos={"h": 8, "w": 24, "x": 0, "y": 14},
             sql=f"""
 SELECT
   d.account_name AS "Liability",
-  UPPER(d.owner) AS "Own",
+  UPPER(d.owner) AS "Owner",
   d.account_type AS "Type",
-  d.rate_type AS "Rate",
+  d.rate_type AS "Rate Type",
   d.principal_usd AS "Principal",
-  d.apr_pct AS "APR",
-  d.effective_apr_pct AS "Eff APR",
-  ROUND(d.effective_apr_pct - {hurdle}, 2) AS "vs Hurdle",
-  d.min_payment_usd AS "Min/mo",
-  d.monthly_interest_burn_usd AS "Int/mo",
-  d.months_to_maturity AS "Mo Left",
+  d.apr_pct AS "Rate %",
+  d.effective_apr_pct AS "After-Tax %",
+  ROUND(d.effective_apr_pct - {hurdle}, 2) AS "vs. Target",
+  d.min_payment_usd AS "Min Pay/mo",
+  d.monthly_interest_burn_usd AS "Interest/mo",
+  d.months_to_maturity AS "Months Left",
   CASE
     WHEN d.pay_in_full_monthly = 1 THEN '✅ FLOAT'
     WHEN d.effective_apr_pct >= {hurdle} THEN '🔴 PAY OFF'
@@ -206,20 +222,20 @@ ORDER BY d.pay_in_full_monthly ASC, d.effective_apr_pct DESC, d.principal_usd DE
 """,
             overrides=[
                 unit_override("Principal", "currencyUSD"),
-                unit_override("APR", "percent"),
-                unit_override("Eff APR", "percent"),
-                unit_override("vs Hurdle", "percent"),
-                unit_override("Min/mo", "currencyUSD"),
-                unit_override("Int/mo", "currencyUSD"),
+                unit_override("Rate %", "percent"),
+                unit_override("After-Tax %", "percent"),
+                unit_override("vs. Target", "percent"),
+                unit_override("Min Pay/mo", "currencyUSD"),
+                unit_override("Interest/mo", "currencyUSD"),
                 {"matcher": {"id": "byName", "options": "Verdict"}, "properties": [{"id": "custom.align", "value": "center"}]},
             ],
         ),
         # 8. Extra Monthly Payment Payoff Accelerator (Recursive CTE Simulation)
         table_panel(
             panel_id=408,
-            title="Extra Payment Payoff Accelerator (+$extra_monthly_payment/mo Simulation)",
-            description="Simulates baseline scheduled payoff vs applying +$extra_monthly_payment/mo directly to each non-float liability to quantify months shaved and guaranteed interest saved.",
-            grid_pos={"h": 8, "w": 24, "x": 0, "y": 19},
+            title="What If I Pay +$extra_monthly_payment/mo Extra?",
+            description="Shows how many months and how much guaranteed interest you save on each loan by paying +$extra_monthly_payment/mo extra.",
+            grid_pos={"h": 8, "w": 24, "x": 0, "y": 22},
             sql=f"""
 WITH RECURSIVE
 target_debts AS (
@@ -268,15 +284,15 @@ accel_end AS (
 SELECT
   t.account_name AS "Liability",
   ROUND(t.bal0, 2) AS "Principal",
-  t.effective_apr_pct AS "Eff APR",
-  ROUND(t.base_pmt, 2) AS "Base/mo",
-  ROUND(t.base_pmt + {extra_pmt}, 2) AS "Accel/mo",
-  b.base_months AS "Base Mo",
-  a.accel_months AS "Accel Mo",
-  b.base_months - a.accel_months AS "Saved Mo",
-  ROUND(b.base_int, 2) AS "Base Int",
-  ROUND(a.accel_int, 2) AS "Accel Int",
-  ROUND(MAX(0.0, b.base_int - a.accel_int), 2) AS "Int Saved"
+  t.effective_apr_pct AS "After-Tax %",
+  ROUND(t.base_pmt, 2) AS "Current/mo",
+  ROUND(t.base_pmt + {extra_pmt}, 2) AS "With Extra/mo",
+  b.base_months AS "Current Mos",
+  a.accel_months AS "New Mos",
+  b.base_months - a.accel_months AS "Months Saved",
+  ROUND(b.base_int, 2) AS "Current Interest",
+  ROUND(a.accel_int, 2) AS "New Interest",
+  ROUND(MAX(0.0, b.base_int - a.accel_int), 2) AS "Interest Saved"
 FROM target_debts t
 JOIN base_end b ON b.account_id = t.account_id
 JOIN accel_end a ON a.account_id = t.account_id
@@ -284,12 +300,12 @@ ORDER BY t.effective_apr_pct DESC, t.bal0 DESC
 """,
             overrides=[
                 unit_override("Principal", "currencyUSD"),
-                unit_override("Eff APR", "percent"),
-                unit_override("Base/mo", "currencyUSD"),
-                unit_override("Accel/mo", "currencyUSD"),
-                unit_override("Base Int", "currencyUSD"),
-                unit_override("Accel Int", "currencyUSD"),
-                unit_override("Int Saved", "currencyUSD"),
+                unit_override("After-Tax %", "percent"),
+                unit_override("Current/mo", "currencyUSD"),
+                unit_override("With Extra/mo", "currencyUSD"),
+                unit_override("Current Interest", "currencyUSD"),
+                unit_override("New Interest", "currencyUSD"),
+                unit_override("Interest Saved", "currencyUSD"),
             ],
         ),
     ]
@@ -297,7 +313,7 @@ ORDER BY t.effective_apr_pct DESC, t.bal0 DESC
     variables = [
         var_custom(
             name="invest_hurdle_apr",
-            label="Invest Hurdle APR %",
+            label="Pay-Off vs. Invest Rate %",
             options=[("5.0%", "5.0"), ("6.0%", "6.0"), ("7.0%", "7.0"), ("8.0%", "8.0")],
             default_value="7.0",
         ),

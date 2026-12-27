@@ -15,6 +15,7 @@ from ..common import (
     pie_panel,
     stat_panel,
     table_panel,
+    text_guide_panel,
     unit_override,
     var_owner,
     var_tax_haircut,
@@ -29,18 +30,33 @@ def build_overview_dashboard() -> dict[str, Any]:
     haircut = "CAST('$tax_haircut_pct' AS REAL)"
 
     panels = [
+        # 0. Plain-English Quick-Reference Guide
+        text_guide_panel(
+            panel_id=100,
+            title="Plain-English Guide: How to Read This Overview",
+            description="Quick translation of terms used on this overview page. Hover any panel's (i) icon for details.",
+            h=3,
+            y=0,
+            content="""
+**Quick Glossary** — Hover any panel's **(i)** icon for a plain-English explanation:
+- **After-Tax Financial Net Worth**: Everything you own minus debts, excluding your cars (since you need them to drive) and subtracting estimated future taxes on pre-tax 401(k)s.
+- **Emergency Cash Runway**: How many months your instant/savings cash (`T0` Checking + `T1` Savings) would cover normal bills if all income stopped.
+- **Leftover Monthly Cash (FCF)**: Monthly take-home pay minus normal everyday bills and a monthly reserve for big irregular repairs (**CapEx**).
+- **Cash-Speed Tiers (`T0`–`T5`)**: `T0` Checking/Venmo · `T1` HYSA/CD · `T2` Taxable Brokerage · `T3` Roth/HSA/457(b) · `T4` 401(k)s (age 59.5+) · `T5` House & Cars.
+""",
+        ),
         # 1. Data Freshness & Metadata Health Strip
         table_panel(
             panel_id=101,
-            title="Data Freshness & Metadata Health",
-            description="Verifies analytics.sqlite freshness, open-account finance-meta coverage, split parity, and household profile configuration (anchor date clamped <= today).",
-            grid_pos={"h": 4, "w": 24, "x": 0, "y": 0},
+            title="Data Freshness & Account Tagging Health",
+            description="Confirms the analytics database is up-to-date, split transactions balance to $0, and every open account has plain-English tags.",
+            grid_pos={"h": 4, "w": 24, "x": 0, "y": 3},
             sql="""
 SELECT
   es.exported_at_utc AS "Exported (UTC)",
   ROUND(MAX(0.0, (CAST(strftime('%s', 'now') AS REAL) - es.exported_at_epoch) / 3600.0), 1) AS "Age (hrs)",
   es.source_tx_count AS "Transactions",
-  es.classified_open_account_count || ' / ' || es.open_account_count AS "Classified Accts",
+  es.classified_open_account_count || ' / ' || es.open_account_count AS "Tagged Accounts",
   es.classification_coverage_pct AS "Coverage (%)",
   es.validation_error_count AS "Errors",
   es.validation_warning_count AS "Warnings",
@@ -63,9 +79,9 @@ WHERE es.id = 1
         # 2. Total Net Worth (Full Balance Sheet) - ID 106 matches ui-inspector registry
         stat_panel(
             panel_id=106,
-            title="Total Net Worth (Full Balance Sheet)",
-            description="Gross balance-sheet net worth across all open asset and liability accounts (split-safe ledger sum).",
-            grid_pos={"h": 4, "w": 6, "x": 0, "y": 4},
+            title="Total Net Worth (All Assets Minus All Debts)",
+            description="Everything you own (house, cars, cash, investments) minus everything you owe (mortgage, loans, credit cards).",
+            grid_pos={"h": 4, "w": 6, "x": 0, "y": 7},
             sql=f"""
 SELECT
   ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS "Total Net Worth"
@@ -82,9 +98,9 @@ WHERE v.is_closed = 0
         # 3. After-Tax Financial Net Worth (Excl. Vehicles)
         stat_panel(
             panel_id=107,
-            title="After-Tax Financial Net Worth (Excl. Vehicles)",
-            description="Spendable financial net worth excluding depreciating vehicles and applying the selected Pre-Tax Haircut % to pre-tax deferred retirement accounts.",
-            grid_pos={"h": 4, "w": 6, "x": 6, "y": 4},
+            title="After-Tax Financial Net Worth (Excl. Cars)",
+            description="Spendable financial net worth excluding cars and subtracting the selected estimated future tax % on pre-tax 401(k) accounts.",
+            grid_pos={"h": 4, "w": 6, "x": 6, "y": 7},
             sql=f"""
 SELECT
   ROUND(
@@ -111,9 +127,9 @@ WHERE v.is_closed = 0
         # 4. Deployable Liquid Cash (Runway Reserves) - ID 102 matches ui-inspector registry
         stat_panel(
             panel_id=102,
-            title="Deployable Liquid Cash (Runway Reserves)",
-            description="Instantly deployable T0/T1 cash reserves net of credit card float (open accounts where include_in_runway = 1).",
-            grid_pos={"h": 4, "w": 6, "x": 12, "y": 4},
+            title="Deployable Liquid Cash (Emergency Cash)",
+            description="Checking and savings cash you can spend right away, after subtracting credit card balances owed this month.",
+            grid_pos={"h": 4, "w": 6, "x": 12, "y": 7},
             sql=f"""
 SELECT
   ROUND(COALESCE(SUM(v.balance_usd), 0.0), 2) AS "Deployable Liquid Cash"
@@ -131,9 +147,9 @@ WHERE v.is_closed = 0
         # 5. Baseline Liquidity Runway (Core Living Burn)
         gauge_panel(
             panel_id=103,
-            title="Baseline Liquidity Runway (Core Burn)",
-            description="Months of core living burn (exact 90-day net-of-refunds average) covered by deployable liquid cash if all income stops.",
-            grid_pos={"h": 4, "w": 6, "x": 18, "y": 4},
+            title="Emergency Cash Runway (Months of Normal Bills)",
+            description="How many months your emergency cash would cover normal everyday bills (90-day average) if all paycheck income stopped.",
+            grid_pos={"h": 4, "w": 6, "x": 18, "y": 7},
             unit="suffix: mo",
             min_val=0,
             max_val=18,
@@ -168,9 +184,9 @@ FROM liquid, core_burn
         # 6. True Savings Rate (T-90D, Incl. Pre-Tax)
         stat_panel(
             panel_id=104,
-            title="True Savings Rate (T-90D, Incl. Pre-Tax)",
-            description="Rolling 90-day retention rate including pre-tax 401(k), employer match, and HSA deferrals; joint Income paychecks attribute by receiving account owner.",
-            grid_pos={"h": 4, "w": 6, "x": 0, "y": 8},
+            title="Total Savings Rate (90-Day Avg, Incl. Paycheck 401k/HSA)",
+            description="Percent of total income you keep (cash left after bills plus automatic paycheck 401(k), employer match, and HSA contributions).",
+            grid_pos={"h": 4, "w": 6, "x": 0, "y": 11},
             unit="percent",
             thresholds=[
                 {"color": "red", "value": None},
@@ -220,9 +236,9 @@ FROM flow, pretax
         # 7. Monthly Free Cash Flow (After Amortized CapEx)
         stat_panel(
             panel_id=105,
-            title="Monthly Free Cash Flow (After CapEx)",
-            description="Investable monthly cash surplus after core living burn (T-90D) and amortized CapEx accruals (TTM / amortize_months).",
-            grid_pos={"h": 4, "w": 6, "x": 6, "y": 8},
+            title="Leftover Monthly Cash (After Bills & Big Repairs)",
+            description="Investable cash left over each month after everyday bills (90-day average) and a monthly reserve for big irregular repairs.",
+            grid_pos={"h": 4, "w": 6, "x": 6, "y": 11},
             unit="currencyUSD",
             thresholds=[
                 {"color": "red", "value": None},
@@ -273,9 +289,9 @@ FROM flow, capex
         # 8. Wealth by Liquidity Tier (Open Assets)
         pie_panel(
             panel_id=108,
-            title="Assets by Liquidity Tier (After-Tax)",
-            description="Distribution of open assets across T0 (Instant Cash) through T5 (Illiquid Physical) after applying Pre-Tax Haircut %.",
-            grid_pos={"h": 8, "w": 6, "x": 12, "y": 8},
+            title="Assets by Cash-Speed Tier (After-Tax)",
+            description="How your assets are split from instant cash (T0) to locked retirement (T4) and house/cars (T5), after estimated future 401(k) taxes.",
+            grid_pos={"h": 8, "w": 6, "x": 12, "y": 11},
             sql=f"""
 SELECT
   v.liquidity_tier AS "Liquidity Tier",
@@ -301,9 +317,9 @@ ORDER BY v.liquidity_rank ASC
         # 9. Tax Location Breakdown (Open Assets)
         pie_panel(
             panel_id=110,
-            title="Tax Location Breakdown (After-Tax)",
-            description="Open asset allocation across Roth Tax-Free, Pre-Tax Deferred (after haircut), Taxable Capital Gains, HSA, and Exempt assets.",
-            grid_pos={"h": 8, "w": 6, "x": 18, "y": 8},
+            title="Assets by Tax Type (After-Tax)",
+            description="How your assets are split across Roth tax-free, pre-tax 401(k) (after estimated future taxes), taxable brokerage, HSA, and cash/property.",
+            grid_pos={"h": 8, "w": 6, "x": 18, "y": 11},
             sql=f"""
 SELECT
   v.tax_treatment AS "Tax Bucket",
@@ -329,9 +345,9 @@ ORDER BY 2 DESC
         # 10. 100% Live Executive Health Scorecard (ZERO hardcoded strings)
         table_panel(
             panel_id=109,
-            title="Executive Financial Health Scorecard (100% Live SQL)",
-            description="Live benchmark health checks across freshness, runway, savings rate, high-APR debt, operational core-burn envelope deficits, and classification coverage.",
-            grid_pos={"h": 7, "w": 12, "x": 0, "y": 12},
+            title="Household Financial Health Scorecard",
+            description="Quick pass/fail checks across emergency cash runway, total savings rate, high-interest debt, overspent budget categories, and account tagging.",
+            grid_pos={"h": 7, "w": 12, "x": 0, "y": 15},
             sql=f"""
 WITH {ANCHOR_CTE},
 liquid AS (
@@ -375,7 +391,7 @@ env AS (
     AND mc.is_hidden = 0
 )
 SELECT
-  '1. Liquidity Runway' AS "Dimension",
+  '1. Emergency Cash Runway' AS "Dimension",
   printf('%.1f mo', MAX(0.0, liquid.bal) / flow.core_burn) AS "Current",
   printf('>= %.1f mo', hp.emergency_fund_target_months) AS "Target",
   CASE
@@ -386,7 +402,7 @@ SELECT
 FROM liquid, flow, meta_household_profile hp
 UNION ALL
 SELECT
-  '2. True Savings Rate (T-90D)',
+  '2. Total Savings Rate (90-Day Avg)',
   printf('%.1f%%', CASE WHEN (flow.net_income + pretax.mo) <= 0 THEN 0.0 ELSE (((flow.net_income - flow.core_burn) + pretax.mo) / (flow.net_income + pretax.mo)) * 100.0 END),
   '>= 25.0%',
   CASE
@@ -397,21 +413,21 @@ SELECT
 FROM flow, pretax
 UNION ALL
 SELECT
-  '3. High-APR Priority Debt',
+  '3. High-Interest Debt',
   printf('$%.2f', debt.high_apr_usd),
   printf('$0.00 (>= %.1f%%)', hp.high_apr_debt_hurdle_pct),
   CASE WHEN debt.high_apr_usd <= 0.01 THEN '🟢 CLEAR' ELSE '🔴 PAY OFF ASAP' END
 FROM debt, meta_household_profile hp
 UNION ALL
 SELECT
-  '4. Anchor-Month Envelope Deficits',
+  '4. Overspent Budget Categories',
   printf('%d cats ($%.2f)', env.deficit_cnt, env.deficit_usd),
   '0 deficits',
   CASE WHEN env.deficit_cnt = 0 THEN '🟢 BALANCED' WHEN env.deficit_usd < 250 THEN '🟡 MINOR' ELSE '🔴 COVER DEFICIT' END
 FROM env
 UNION ALL
 SELECT
-  '5. Metadata Classification Coverage',
+  '5. Account Tagging Coverage',
   printf('%.1f%% (%d err)', es.classification_coverage_pct, es.validation_error_count),
   '100.0% (0 err)',
   CASE WHEN es.classification_coverage_pct >= 100.0 AND es.validation_error_count = 0 THEN '🟢 COMPLETE' ELSE '🟡 ACTION NEEDED' END
@@ -424,9 +440,9 @@ FROM meta_export_status es WHERE es.id = 1
         # 11. Next-Dollar Allocation Preview (7-Rung FOO)
         table_panel(
             panel_id=111,
-            title="Next-Dollar Capital Allocation Preview (Financial Order of Operations)",
-            description="Live status across all 7 FOO rungs: T0 Buffer, Employer Match, High-APR Debt, Calibrated EF, Tax-Advantaged Caps, Moderate Debt, and Taxable FIRE Bridge.",
-            grid_pos={"h": 9, "w": 24, "x": 0, "y": 19},
+            title="Where Your Next Dollar Goes (7-Step Priority Order)",
+            description="Standard 7-step money priority order: Checking Buffer -> Employer Match -> High-Interest Debt -> Emergency Fund -> Tax-Advantaged Accounts -> Moderate Debt -> Taxable Investing.",
+            grid_pos={"h": 9, "w": 24, "x": 0, "y": 22},
             sql=f"""
 WITH {ANCHOR_CTE},
 cash AS (
@@ -472,7 +488,7 @@ earners AS (
 )
 SELECT
   1 AS "Rung",
-  'T0 Checking Buffer (Net of CC Float)' AS "FOO Priority",
+  'Checking Buffer (After Credit Cards)' AS "Priority Step",
   ROUND(cash.t0_net, 2) AS "Current ($)",
   ROUND(burn.core_mo, 2) AS "Target / Cap ($)",
   ROUND(MAX(0.0, burn.core_mo - cash.t0_net), 2) AS "Remaining Gap ($)",
@@ -481,7 +497,7 @@ FROM cash, burn
 UNION ALL
 SELECT
   2,
-  'Full Employer 401(k) Match (Payroll)',
+  'Full Employer 401(k) Match (Paycheck)',
   ROUND(earners.match_mo * 12.0, 2),
   ROUND(earners.match_mo * 12.0, 2),
   0.0,
@@ -490,43 +506,43 @@ FROM earners
 UNION ALL
 SELECT
   3,
-  printf('High-APR Debt Avalanche (>= %.1f%%)', hp.high_apr_debt_hurdle_pct),
+  printf('High-Interest Debt (>= %.1f%%)', hp.high_apr_debt_hurdle_pct),
   0.0,
   ROUND(debt.high_apr, 2),
   ROUND(debt.high_apr, 2),
-  CASE WHEN debt.high_apr <= 0.01 THEN '🟢 CLEAR' ELSE '🔴 ROUTE 100% FCF HERE' END
+  CASE WHEN debt.high_apr <= 0.01 THEN '🟢 CLEAR' ELSE '🔴 PAY OFF FIRST' END
 FROM debt, meta_household_profile hp
 UNION ALL
 SELECT
   4,
-  printf('Calibrated Emergency Fund (%.0f mo Austerity+COBRA)', hp.emergency_fund_target_months),
+  printf('Emergency Fund (%.0f mo Tight Budget + Health Ins.)', hp.emergency_fund_target_months),
   ROUND(cash.runway_cash, 2),
   ROUND(MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)), 2),
   ROUND(MAX(0.0, MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) - cash.runway_cash), 2),
-  CASE WHEN cash.runway_cash >= MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) THEN '🟢 FUNDED' ELSE '🟡 BUILD HYSA/T-BILLS' END
+  CASE WHEN cash.runway_cash >= MAX(hp.emergency_fund_floor_usd, hp.emergency_fund_target_months * (burn.austerity_mo + hp.monthly_cobra_usd)) THEN '🟢 FUNDED' ELSE '🟡 BUILD SAVINGS' END
 FROM cash, burn, meta_household_profile hp
 UNION ALL
 SELECT
   5,
-  'Tax-Advantaged Annual Space (HSA + IRAs + 401k)',
+  'Tax-Advantaged Room (HSA + Roth IRA + 401k)',
   ROUND(earners.hsa_yr, 2),
   ROUND((CASE WHEN earners.hsa_elig_cnt > 0 THEN hp.hsa_family_limit_usd ELSE 0.0 END) + (hp.ira_annual_limit_usd * MAX(1, earners.n_earners)) + earners.k401_yr_gap, 2),
   ROUND(MAX(0.0, (CASE WHEN earners.hsa_elig_cnt > 0 THEN hp.hsa_family_limit_usd - earners.hsa_yr ELSE 0.0 END)) + (hp.ira_annual_limit_usd * MAX(1, earners.n_earners)) + earners.k401_yr_gap, 2),
-  '🔵 MAX HSA -> ROTH IRA -> 401K'
+  '🔵 HSA -> ROTH IRA -> 401K'
 FROM earners, meta_household_profile hp
 UNION ALL
 SELECT
   6,
-  printf('Moderate-APR Debt (4.0%% - %.1f%%) vs Invest', hp.high_apr_debt_hurdle_pct),
+  printf('Moderate-Interest Debt (4.0%% - %.1f%%) vs. Invest', hp.high_apr_debt_hurdle_pct),
   0.0,
   ROUND(debt.mod_apr, 2),
   ROUND(debt.mod_apr, 2),
-  CASE WHEN debt.mod_apr <= 0.01 THEN '🟢 NONE' ELSE '🟡 COMPARE HURDLE SPREAD' END
+  CASE WHEN debt.mod_apr <= 0.01 THEN '🟢 NONE' ELSE '🟡 COMPARE RATES' END
 FROM debt, meta_household_profile hp
 UNION ALL
 SELECT
   7,
-  'Taxable Brokerage FIRE Bridge & Sinking Funds',
+  'Taxable Brokerage (Penalty-Free Bridge & Goals)',
   ROUND((SELECT COALESCE(SUM(balance_usd), 0.0) FROM v_account_classification WHERE is_closed = 0 AND liquidity_tier = 'T2_taxable_liquid'), 2),
   0.0,
   0.0,
