@@ -30,6 +30,7 @@ if str(REPO_ROOT) not in sys.path:
 from tools.grafana_finance.pages.assets import build_assets_dashboard  # noqa: E402
 from tools.grafana_finance.pages.cashflow import build_cashflow_dashboard  # noqa: E402
 from tools.grafana_finance.pages.debt import build_debt_dashboard  # noqa: E402
+from tools.grafana_finance.pages.emergency_fund import build_emergency_fund_dashboard  # noqa: E402
 from tools.grafana_finance.pages.life_strategy import build_life_strategy_dashboard  # noqa: E402
 from tools.grafana_finance.pages.overview import build_overview_dashboard  # noqa: E402
 from tools.grafana_finance.pages.stress_fire import build_stress_fire_dashboard  # noqa: E402
@@ -44,6 +45,7 @@ DASHBOARD_BUILDERS: list[tuple[str, Callable[[], dict[str, Any]]]] = [
     ("04-debt-liabilities.json", build_debt_dashboard),
     ("05-stress-test-fire.json", build_stress_fire_dashboard),
     ("06-life-strategy-lenses.json", build_life_strategy_dashboard),
+    ("07-emergency-fund.json", build_emergency_fund_dashboard),
 ]
 
 
