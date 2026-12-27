@@ -111,27 +111,26 @@ def build_life_strategy_dashboard() -> dict[str, Any]:
         # 1. Compact Multi-Lens Guide Banner (#601)
         {
             "id": 601,
-            "title": "Life Strategy & Dollar-Utility Multi-Lens Guide",
-            "description": "Explains the 4 capital-allocation lenses and interactive age/experience dials.",
+            "title": "Plain-English Guide: Life Strategy & 4 Ways to Use Your Surplus",
+            "description": "Plain-English guide to Coast-FIRE, Dollar-Utility, Mortgage Side-Fund, Tax Savings, and Over-Saving.",
             "type": "text",
-            "gridPos": {"h": 3, "w": 24, "x": 0, "y": 0},
+            "gridPos": {"h": 4, "w": 24, "x": 0, "y": 0},
             "options": {
                 "mode": "markdown",
                 "content": (
-                    "**4 Strategic Lenses (Primary: Dollar-Utility)** — Use the top dials (`Current Age`, `Target Retirement Age`, `Annual Spend`, `Experience Budget`, `Real Return`, `SWR`) to weigh **living well in your 20s/30s** against **AI-era resilience**, **Coast-FIRE optionality**, and **tax minimization**: "
-                    "**🌟 Dollar-Utility (Primary)** funds your Annual Experience Bucket first while splitting surplus across a liquid Mortgage/Flexibility Side-Fund and Roth/Tax-Advantaged compounding · "
-                    "**🛡️ AI-Resilience Fortress** accelerates mortgage freedom & liquid bridge · "
-                    "**⛵ Coast-FIRE Optionality** unlocks freedom once your Coast number is met · "
-                    "**🏛️ Tax-Efficiency Max** maximizes Day-1 tax shelter (watch Age-75 Over-Saving Risk!)."
+                    "**Plain-English Glossary** — Use the top dials to test different ages, spending, and experience budgets:\n"
+                    "- **Coast-FIRE**: Having enough invested *today* that compound growth alone covers your target retirement — even if you stop saving extra.\n"
+                    "- **Mortgage Side-Fund**: Cash + brokerage money kept liquid so you *could* pay off the mortgage if an AI/tech downturn hits (instead of locking cash in house equity).\n"
+                    "- **Tax Savings (Tax Alpha)**: Taxes saved by using pre-tax accounts without cutting your lifestyle · **Over-Saving**: Flagged if you're on track for 2.5×+ your retirement target by age 75."
                 ),
             },
         },
         # 2. Coast-FIRE Readiness (%) (#602)
         gauge_panel(
             panel_id=602,
-            title="Coast-FIRE Readiness (Age $current_age → $target_retirement_age)",
-            description="After-tax investable portfolio divided by the exact Coast-FIRE lump sum needed today to compound to $retirement_annual_spend / $swr_pct% by age $target_retirement_age with $0 extra contributions.",
-            grid_pos={"h": 5, "w": 6, "x": 0, "y": 3},
+            title="Coast-FIRE Readiness: Already Funded for Age $target_retirement_age?",
+            description="Shows how close your current investments are to growing on their own (at $real_return_pct%/yr after inflation) to fund $retirement_annual_spend/yr by age $target_retirement_age.",
+            grid_pos={"h": 5, "w": 6, "x": 0, "y": 4},
             unit="percent",
             min_val=0,
             max_val=150,
@@ -167,9 +166,9 @@ JOIN comp c ON c.yr = MIN(55, p.yrs)
         # 3. Coast-FIRE Surplus / Gap Today ($) (#603)
         stat_panel(
             panel_id=603,
-            title="Coast-FIRE Surplus / Gap Today",
-            description="Current after-tax investable portfolio minus exact Coast-FIRE principal needed today for Age $target_retirement_age. Positive = Coast-FIRE already reached!",
-            grid_pos={"h": 5, "w": 6, "x": 6, "y": 3},
+            title="Coast-FIRE Cushion / Gap Today",
+            description="Current investments minus the exact lump sum needed today to coast to Age $target_retirement_age. Green/positive means Coast-FIRE is already reached!",
+            grid_pos={"h": 5, "w": 6, "x": 6, "y": 4},
             unit="currencyUSD",
             thresholds=[
                 {"color": "red", "value": None},
@@ -200,9 +199,9 @@ JOIN comp c ON c.yr = MIN(55, p.yrs)
         # 4. Annual Experience Bucket Utilization (%) (#604)
         gauge_panel(
             panel_id=604,
-            title="Annual Experience Bucket Utilization (vs $annual_experience_budget/yr)",
-            description="YTD net spend across experience_bucket (or Fun/discretionary fallback) vs your Annual Experience Budget. Yellow < 50% warns against under-living in fear; Green 50-105% is intentional joy.",
-            grid_pos={"h": 5, "w": 6, "x": 12, "y": 3},
+            title="Experience Budget Spent This Year (vs. $annual_experience_budget/yr Goal)",
+            description="Year-to-date spending on experiences/fun vs. your Annual Experience Budget. Yellow below 50% warns you might be under-living; green (50–105%) is intentional enjoyment.",
+            grid_pos={"h": 5, "w": 6, "x": 12, "y": 4},
             unit="percent",
             min_val=0,
             max_val=150,
@@ -246,9 +245,9 @@ FROM ytd_exp y
         # 5. Mortgage Side-Fund Payoff ETA (Years) (#605)
         stat_panel(
             panel_id=605,
-            title="Mortgage Side-Fund Payoff ETA",
-            description="Years until Taxable Brokerage + Excess Cash above strict 6-mo EF (compounded with Dollar-Utility monthly side-fund additions after Experience Budget) crosses remaining mortgage balance.",
-            grid_pos={"h": 5, "w": 6, "x": 18, "y": 3},
+            title="Years Until Side-Fund Can Pay Off Mortgage",
+            description="Years until your Taxable Brokerage + Extra Cash (above your 6-month emergency fund) grows large enough to wipe out the mortgage if you ever choose to.",
+            grid_pos={"h": 5, "w": 6, "x": 18, "y": 4},
             unit="suffix: yrs",
             thresholds=[
                 {"color": "green", "value": None},
@@ -281,9 +280,9 @@ FROM base
         # 6. 4-Lens Monthly FCF Allocation Comparison (#606, w=24)
         table_panel(
             panel_id=606,
-            title="4-Lens Monthly Capital Allocation Comparison (Live FCF Routing)",
-            description="Compares monthly dollar allocation across Dollar-Utility (Primary), AI-Resilience Fortress, Coast-FIRE Optionality, and Tax-Efficiency Max including estimated annual tax alpha and projected mortgage side-fund payoff age.",
-            grid_pos={"h": 7, "w": 24, "x": 0, "y": 8},
+            title="4 Ways to Split Your Leftover Monthly Cash",
+            description="Compares 4 strategies side-by-side: Experience Budget, Paycheck 401k/HSA, Extra Retirement, Mortgage Side-Fund, Tax Savings, and Mortgage Payoff ETA.",
+            grid_pos={"h": 7, "w": 24, "x": 0, "y": 9},
             sql=f"""
 WITH RECURSIVE
 {_baseline_financials_cte()},
@@ -350,15 +349,15 @@ payoff_yr AS (
 SELECT
   l.lens AS "Strategy Lens",
   ROUND(l.exp_alloc, 2) AS "Experience ($/mo)",
-  ROUND(l.payday_ret, 2) AS "Payday Ret. Base ($/mo)",
-  ROUND(l.extra_tax_adv, 2) AS "Extra Tax-Adv ($/mo)",
-  ROUND(l.side_fund_mo, 2) AS "Mtg / Bridge Side-Fund ($/mo)",
-  ROUND(l.extra_tax_adv * l.pretax_share * 12.0 * b.marg_tax_rate, 2) AS "Est. Tax Alpha ($/yr)",
+  ROUND(l.payday_ret, 2) AS "Paycheck 401k/HSA ($/mo)",
+  ROUND(l.extra_tax_adv, 2) AS "Extra Retirement ($/mo)",
+  ROUND(l.side_fund_mo, 2) AS "Mortgage Side-Fund ($/mo)",
+  ROUND(l.extra_tax_adv * l.pretax_share * 12.0 * b.marg_tax_rate, 2) AS "Est. Tax Savings ($/yr)",
   CASE
     WHEN b.mtg_bal <= 1.0 THEN 'Paid Off'
     WHEN p.yrs IS NULL THEN printf('Age %d+ (>30 yrs)', {cur_age} + 30)
     ELSE printf('Age %d (+%d yrs)', {cur_age} + p.yrs, p.yrs)
-  END AS "Mtg Side-Fund Payoff"
+  END AS "Mortgage Payoff ETA"
 FROM lenses l
 CROSS JOIN base b
 LEFT JOIN payoff_yr p ON p.ord = l.ord
@@ -366,18 +365,18 @@ ORDER BY l.ord ASC
 """,
             overrides=[
                 unit_override("Experience ($/mo)", "currencyUSD"),
-                unit_override("Payday Ret. Base ($/mo)", "currencyUSD"),
-                unit_override("Extra Tax-Adv ($/mo)", "currencyUSD"),
-                unit_override("Mtg / Bridge Side-Fund ($/mo)", "currencyUSD"),
-                unit_override("Est. Tax Alpha ($/yr)", "currencyUSD"),
+                unit_override("Paycheck 401k/HSA ($/mo)", "currencyUSD"),
+                unit_override("Extra Retirement ($/mo)", "currencyUSD"),
+                unit_override("Mortgage Side-Fund ($/mo)", "currencyUSD"),
+                unit_override("Est. Tax Savings ($/yr)", "currencyUSD"),
             ],
         ),
         # 7. Retirement-Age Sensitivity Matrix (45 / 50 / 55 / 60 / 65) (#607, w=12)
         table_panel(
             panel_id=607,
-            title="Retirement-Age Sensitivity Matrix (Coast-FIRE @ 45–65)",
-            description="Shows exact Coast-FIRE principal needed today, current surplus/gap, Pure Coast value ($0 added), and 5-Yr Payday Baseline value across target retirement ages.",
-            grid_pos={"h": 8, "w": 12, "x": 0, "y": 15},
+            title="How Much Do I Need Invested Today to Retire at Age 45–65?",
+            description="Shows how much you need invested today to coast to each retirement age, your current surplus/gap, and what your portfolio grows to with $0 extra saved vs. 5 more years of paycheck savings.",
+            grid_pos={"h": 8, "w": 12, "x": 0, "y": 16},
             sql=f"""
 WITH RECURSIVE
 {_baseline_financials_cte()},
@@ -401,10 +400,10 @@ ages(target_age) AS (
 )
 SELECT
   'Age ' || a.target_age AS "Retire Age",
-  ROUND(({ret_spend} / {swr}) / c.fac, 2) AS "Coast Needed",
+  ROUND(({ret_spend} / {swr}) / c.fac, 2) AS "Needed Today",
   ROUND(b.ret_port_usd - (({ret_spend} / {swr}) / c.fac), 2) AS "Surplus / Gap",
-  ROUND(b.ret_port_usd * c.fac, 2) AS "Pure Coast ($0)",
-  ROUND(f.bal, 2) AS "5-Yr Payday + Coast"
+  ROUND(b.ret_port_usd * c.fac, 2) AS "If $0 Added From Today",
+  ROUND(f.bal, 2) AS "If Paycheck Only for 5 Yrs"
 FROM ages a
 CROSS JOIN base b
 JOIN comp c ON c.yr = MIN(50, MAX(0, a.target_age - {cur_age}))
@@ -412,7 +411,7 @@ JOIN five_yr_sim f ON f.yr = MIN(50, MAX(0, a.target_age - {cur_age}))
 ORDER BY a.target_age ASC
 """,
             overrides=[
-                unit_override("Coast Needed", "currencyUSD"),
+                unit_override("Needed Today", "currencyUSD"),
                 {
                     "matcher": {"id": "byName", "options": "Surplus / Gap"},
                     "properties": [
@@ -421,16 +420,16 @@ ORDER BY a.target_age ASC
                         {"id": "thresholds", "value": {"mode": "absolute", "steps": [{"color": "red", "value": None}, {"color": "green", "value": 0}]}},
                     ],
                 },
-                unit_override("Pure Coast ($0)", "currencyUSD"),
-                unit_override("5-Yr Payday + Coast", "currencyUSD"),
+                unit_override("If $0 Added From Today", "currencyUSD"),
+                unit_override("If Paycheck Only for 5 Yrs", "currencyUSD"),
             ],
         ),
         # 8. Age 25 -> 75 Over-Saving & Wealth Trajectory Across 4 Lenses (#608, w=12)
         table_panel(
             panel_id=608,
-            title="Age $current_age → 75 Over-Saving & Wealth Trajectory (4 Lenses)",
-            description="Compares projected real investable wealth at Target Retirement Age, Age 65, and Age 75 across all 4 lenses (assuming accumulation until target age, then drawing $retirement_annual_spend/yr) to highlight Over-Saving risk.",
-            grid_pos={"h": 8, "w": 12, "x": 12, "y": 15},
+            title="Projected Wealth at Retirement, Age 65 & Age 75 (In Today's Dollars)",
+            description="Shows how much wealth each strategy builds by your Target Retirement Age, Age 65, and Age 75 (after spending $retirement_annual_spend/yr in retirement) to spot Over-Saving.",
+            grid_pos={"h": 8, "w": 12, "x": 12, "y": 16},
             sql=f"""
 WITH RECURSIVE
 {_baseline_financials_cte()},
@@ -494,9 +493,9 @@ ORDER BY lp.ord ASC
         # 9. Normal-Cost Tax Hygiene Checklist (Zero Lifestyle Sacrifice) (#609, w=24)
         table_panel(
             panel_id=609,
-            title="Normal-Cost Tax Hygiene Checklist (Zero Lifestyle Sacrifice)",
-            description="High-ROI, zero-sacrifice tax optimizations evaluated live from meta_household_earners, meta_household_profile, and open accounts.",
-            grid_pos={"h": 7, "w": 24, "x": 0, "y": 23},
+            title="Smart Tax Moves That Don't Cut Into Your Lifestyle",
+            description="Easy tax wins (like capturing 100% employer match, maxing HSA, and swapping low-yield HYSA for state-tax-exempt Treasuries) that cost zero lifestyle.",
+            grid_pos={"h": 7, "w": 24, "x": 0, "y": 24},
             sql="""
 WITH earner_agg AS (
   SELECT
@@ -590,7 +589,7 @@ ORDER BY ord ASC
         ),
         var_custom(
             name="real_return_pct",
-            label="Real Return %",
+            label="Growth After Inflation %",
             options=[("5%", "5"), ("6%", "6"), ("7%", "7")],
             default_value="6",
         ),

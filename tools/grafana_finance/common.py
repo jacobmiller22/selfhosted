@@ -20,7 +20,7 @@ SHARED_NAV_LINKS = [
         "tags": ["fin-intel"],
         "targetBlank": False,
         "title": "Financial Intelligence",
-        "tooltip": "Navigate across all 5 Financial Intelligence dashboards",
+        "tooltip": "Navigate across all 6 Financial Intelligence dashboards",
         "type": "dashboards",
     }
 ]
@@ -118,7 +118,7 @@ def var_owner() -> dict[str, Any]:
 def var_tax_haircut(default: str = "20") -> dict[str, Any]:
     return var_custom(
         name="tax_haircut_pct",
-        label="Pre-Tax Haircut %",
+        label="Est. Future Tax on 401(k) %",
         options=[("0%", "0"), ("15%", "15"), ("20%", "20"), ("25%", "25"), ("30%", "30")],
         default_value=default,
     )
@@ -370,6 +370,28 @@ def unit_override(col_name: str, unit: str, align: str | None = None) -> dict[st
     if align:
         props.append({"id": "custom.align", "value": align})
     return {"matcher": {"id": "byName", "options": col_name}, "properties": props}
+
+
+def text_guide_panel(
+    panel_id: int,
+    title: str,
+    description: str,
+    content: str,
+    h: int = 3,
+    y: int = 0,
+) -> dict[str, Any]:
+    return {
+        "id": panel_id,
+        "title": title,
+        "description": description,
+        "type": "text",
+        "gridPos": {"h": h, "w": 24, "x": 0, "y": y},
+        "options": {
+            "code": {"language": "markdown", "showLineNumbers": False, "showMiniMap": False},
+            "content": content.strip(),
+            "mode": "markdown",
+        },
+    }
 
 
 def make_dashboard(

@@ -14,6 +14,7 @@ from ..common import (
     make_dashboard,
     stat_panel,
     table_panel,
+    text_guide_panel,
     unit_override,
     var_custom,
     var_tax_haircut,
@@ -139,12 +140,26 @@ def build_stress_fire_dashboard() -> dict[str, Any]:
     shock_eff = _sector_shock_expr("eff.sector")
 
     panels = [
+        # 0. Plain-English Quick-Reference Guide
+        text_guide_panel(
+            panel_id=500,
+            title="Plain-English Guide: Crash Tests & Financial Independence",
+            description="Quick translation of job-loss, market crash, and FIRE terms on this page. Hover any panel's (i) icon for details.",
+            h=3,
+            y=0,
+            content="""
+**Quick Glossary** — Hover any panel's **(i)** icon for details:
+- **Tight Budget + Health Ins. (COBRA)**: Belt-tightening spending plus ~$1,500/mo temporary health insurance *only* if both earners lose work coverage at once.
+- **FIRE & 4% Safe Withdrawal Rule (SWR)**: Having enough invested so withdrawing **4% per year** pays your living expenses indefinitely.
+- **Coast-FIRE**: Having enough invested *today* that it can grow on its own to fund retirement — even if you stop saving extra money.
+""",
+        ),
         # 1. Simulated Job-Loss Runway Gauge
         gauge_panel(
             panel_id=501,
-            title="Simulated Runway ($job_loss_mode × $burn_mode)",
-            description="Months of strict baseline cash runway (include_in_runway = 1, no unemployment/CD/brokerage) under selected Job Loss Mode, Burn Mode, and Sector Shock. Caps at 36 mo when self-sustaining.",
-            grid_pos={"h": 5, "w": 8, "x": 0, "y": 0},
+            title="Emergency Cash Runway ($job_loss_mode × $burn_mode)",
+            description="Months of strict emergency cash (checking + savings only — no unemployment, CD, or investments) under your selected Job Loss and Spending dials. Caps at 36 months when income covers bills.",
+            grid_pos={"h": 5, "w": 8, "x": 0, "y": 3},
             unit="suffix: mo",
             min_val=0,
             max_val=36,
@@ -185,9 +200,9 @@ FROM liquid, selected_burn sb, rem_inc ri
         # 2. Stressed After-Tax Financial Net Worth
         stat_panel(
             panel_id=502,
-            title="Stressed After-Tax Financial Net Worth",
-            description="Post-shock After-Tax Financial Net Worth (excl. vehicles) applying Equity Drawdown %, Real Estate Drawdown %, Sector Shock, and Pre-Tax Haircut %.",
-            grid_pos={"h": 5, "w": 8, "x": 8, "y": 0},
+            title="After-Tax Financial Net Worth (After Market Drop)",
+            description="Your spendable financial net worth (excluding cars) after applying the selected Stock Market Drop %, Home Value Drop %, Sector Shock, and future 401(k) taxes.",
+            grid_pos={"h": 5, "w": 8, "x": 8, "y": 3},
             thresholds=[
                 {"color": "red", "value": None},
                 {"color": "yellow", "value": 100000},
@@ -203,9 +218,9 @@ FROM stressed_accts
         # 3. Stressed Investable Portfolio (After-Tax)
         stat_panel(
             panel_id=503,
-            title="Stressed Investable Portfolio (After-Tax)",
-            description="Post-shock after-tax investable portfolio (include_in_fire_portfolio = 1) used as the stressed starting point for FIRE sequence-of-returns modeling.",
-            grid_pos={"h": 5, "w": 8, "x": 16, "y": 0},
+            title="Investable Portfolio (After Market Drop)",
+            description="What your retirement and brokerage investments would be worth right after the selected market crash (after estimated future 401(k) taxes).",
+            grid_pos={"h": 5, "w": 8, "x": 16, "y": 3},
             thresholds=[
                 {"color": "red", "value": None},
                 {"color": "yellow", "value": 100000},
@@ -221,9 +236,9 @@ FROM stressed_accts
         # 4. Single-Earner & Dual-Earner Job-Loss Matrix (Normal Core Burn vs Austerity + COBRA)
         table_panel(
             panel_id=504,
-            title="Single-Earner & Dual-Earner Job-Loss Matrix (Normal Burn vs Austerity + COBRA)",
-            description="Shows all 4 income scenarios across BOTH Normal Core Burn and Austerity + COBRA using strict baseline runway cash (include_in_runway = 1, zero unemployment/CD/brokerage).",
-            grid_pos={"h": 6, "w": 24, "x": 0, "y": 5},
+            title="Job-Loss Survival Matrix (Normal Lifestyle vs. Tight Budget + Health Ins.)",
+            description="Shows all 4 job-loss scenarios under both Normal Bills and Tight Budget + Health Insurance (COBRA), using strict emergency cash only.",
+            grid_pos={"h": 6, "w": 24, "x": 0, "y": 8},
             sql=f"""
 WITH {ANCHOR_CTE},
 {_active_burn_sql_cte()},
@@ -243,17 +258,17 @@ scenarios AS (
 )
 SELECT
   s.sc AS "Income Scenario",
-  ROUND(s.rem_inc, 2) AS "Rem. Income/mo",
-  ROUND(sb.normal_burn, 2) AS "Normal Burn",
+  ROUND(s.rem_inc, 2) AS "Remaining Pay/mo",
+  ROUND(sb.normal_burn, 2) AS "Normal Bills",
   CASE
     WHEN (sb.normal_burn - s.rem_inc) <= 0.01 THEN '∞ (Surplus)'
     ELSE printf('%.1f mo', MAX(0.0, l.bal) / (sb.normal_burn - s.rem_inc))
   END AS "Normal Runway",
-  ROUND(sb.austerity_cobra_burn, 2) AS "Austerity+COBRA",
+  ROUND(sb.austerity_cobra_burn, 2) AS "Tight Budget + Health Ins.",
   CASE
     WHEN (sb.austerity_cobra_burn - s.rem_inc) <= 0.01 THEN '∞ (Surplus)'
     ELSE printf('%.1f mo', MAX(0.0, l.bal) / (sb.austerity_cobra_burn - s.rem_inc))
-  END AS "Austerity+COBRA Runway",
+  END AS "Tight Budget Runway",
   CASE
     WHEN (sb.active_burn - s.rem_inc) <= 0.01 THEN '🟢 SELF-SUSTAINING'
     WHEN (MAX(0.0, l.bal) / (sb.active_burn - s.rem_inc)) >= hp.emergency_fund_target_months THEN '🟢 SAFE'
@@ -267,18 +282,18 @@ CROSS JOIN meta_household_profile hp
 ORDER BY s.ord ASC
 """,
             overrides=[
-                unit_override("Rem. Income/mo", "currencyUSD"),
-                unit_override("Normal Burn", "currencyUSD"),
-                unit_override("Austerity+COBRA", "currencyUSD"),
+                unit_override("Remaining Pay/mo", "currencyUSD"),
+                unit_override("Normal Bills", "currencyUSD"),
+                unit_override("Tight Budget + Health Ins.", "currencyUSD"),
                 {"matcher": {"id": "byName", "options": "Status ($burn_mode)"}, "properties": [{"id": "custom.align", "value": "center"}]},
             ],
         ),
         # 5. Strict No-Extras Runway vs Cushion Comparison (Conservative Floor)
         table_panel(
             panel_id=510,
-            title="Baseline Emergency Runway: Strict No-Extras Floor vs Cushions",
-            description="Conservative floor comparison: Strict Cash Only (no unemployment, no earmarked CD, no brokerage) vs Cash + Earmarked CD vs Strict Cash + Est. Unemployment ($1,500/mo up to 6 mo).",
-            grid_pos={"h": 7, "w": 12, "x": 0, "y": 11},
+            title="Emergency Runway: Strict Cash Only vs. Extra Cushions",
+            description="Worst-case floor (strict checking/savings cash only) compared with adding your Couch CD or estimated unemployment benefits.",
+            grid_pos={"h": 7, "w": 12, "x": 0, "y": 14},
             sql=f"""
 WITH {ANCHOR_CTE},
 {_active_burn_sql_cte()},
@@ -300,9 +315,9 @@ cases AS (
 )
 SELECT
   c.lbl AS "Stress Case",
-  CASE WHEN c.gap <= 0.01 THEN '∞' ELSE printf('%.1f mo', MAX(0.0, r.strict_cash) / c.gap) END AS "Strict Floor",
-  CASE WHEN c.gap <= 0.01 THEN '∞' ELSE printf('%.1f mo', MAX(0.0, r.cash_plus_cd) / c.gap) END AS "+ Earmarked CD",
-  CASE WHEN c.gap <= 0.01 THEN '∞' ELSE printf('%.1f mo', (MAX(0.0, r.strict_cash) + (c.ui_mo * 6.0)) / c.gap) END AS "+ Est. 6m UI"
+  CASE WHEN c.gap <= 0.01 THEN '∞' ELSE printf('%.1f mo', MAX(0.0, r.strict_cash) / c.gap) END AS "Strict Cash Only",
+  CASE WHEN c.gap <= 0.01 THEN '∞' ELSE printf('%.1f mo', MAX(0.0, r.cash_plus_cd) / c.gap) END AS "+ Couch CD",
+  CASE WHEN c.gap <= 0.01 THEN '∞' ELSE printf('%.1f mo', (MAX(0.0, r.strict_cash) + (c.ui_mo * 6.0)) / c.gap) END AS "+ Est. Unemployment"
 FROM cases c
 CROSS JOIN reserves r
 ORDER BY c.ord ASC
@@ -311,9 +326,9 @@ ORDER BY c.ord ASC
         # 6. Liquidity Waterfall Survival Timeline (Stressed Markets)
         table_panel(
             panel_id=505,
-            title="Liquidity Waterfall Survival Timeline (Stressed Markets)",
-            description="Sequential months covered by T0 Cash (net of CC float) -> T1 Near-Cash -> Stressed T2 Taxable (after LTCG) -> Penalty-Free T3 before ever touching penalized T4 retirement.",
-            grid_pos={"h": 7, "w": 12, "x": 12, "y": 11},
+            title="Step-by-Step Cash Survival Order (During a Crash)",
+            description="Shows how long you survive step-by-step during a market crash: Checking -> Savings/CD -> Taxable Brokerage (after capital-gains tax) -> Roth/HSA before ever touching locked 401(k)s.",
+            grid_pos={"h": 7, "w": 12, "x": 12, "y": 14},
             sql=f"""
 WITH {ANCHOR_CTE},
 {_active_burn_sql_cte()},
@@ -364,25 +379,25 @@ stages AS (
 )
 SELECT
   s.stage AS "Liquidity Stage",
-  ROUND(s.avail_usd, 2) AS "Stressed ($)",
+  ROUND(s.avail_usd, 2) AS "Available After Drop ($)",
   ROUND(s.avail_usd / nd.burn_gap, 1) AS "Months",
-  ROUND(SUM(s.avail_usd / nd.burn_gap) OVER (ORDER BY s.ord ASC), 1) AS "Cumul. Mo"
+  ROUND(SUM(s.avail_usd / nd.burn_gap) OVER (ORDER BY s.ord ASC), 1) AS "Total Months Covered"
 FROM stages s
 CROSS JOIN net_deficit nd
 ORDER BY s.ord ASC
 """,
             overrides=[
-                unit_override("Stressed ($)", "currencyUSD"),
+                unit_override("Available After Drop ($)", "currencyUSD"),
                 unit_override("Months", "suffix: mo"),
-                unit_override("Cumul. Mo", "suffix: mo"),
+                unit_override("Total Months Covered", "suffix: mo"),
             ],
         ),
         # 7. When It Rains It Pours: Sector Drawdown Incl. ~30% Implicit S&P 500 Tech
         table_panel(
             panel_id=506,
-            title="When It Rains, It Pours: Sector Drawdown (Incl. ~30% Implicit S&P 500 Tech)",
-            description="Splits broad_us_equity into ~30% implicit Tech + 70% non-Tech US Equity so Tech-career double-jeopardy is surfaced alongside selected Equity/RE/Sector shocks.",
-            grid_pos={"h": 8, "w": 12, "x": 0, "y": 18},
+            title="When It Rains, It Pours: Crash Impact by Sector (Incl. ~30% S&P 500 Tech)",
+            description="Breaks out the ~30% Tech stocks hidden inside US index funds so you can see where a Tech crash hits both your portfolio and Tech career income.",
+            grid_pos={"h": 8, "w": 12, "x": 0, "y": 21},
             sql=f"""
 WITH earner_sec AS (
   SELECT LOWER(industry_sector) AS industry_sector, GROUP_CONCAT(label, ', ') AS earners
@@ -401,9 +416,9 @@ eff_weights AS (
 )
 SELECT
   CASE WHEN eff.sector = 'tech' THEN 'tech (incl. 30% S&P)' ELSE eff.sector END AS "Sector",
-  ROUND(SUM(v.balance_usd * eff.weight), 2) AS "Pre-Shock",
-  ROUND(AVG({shock_eff}) * 100.0, 1) AS "Shock %",
-  ROUND(SUM(v.balance_usd * eff.weight * {shock_eff}), 2) AS "Drawdown",
+  ROUND(SUM(v.balance_usd * eff.weight), 2) AS "Before Drop",
+  ROUND(AVG({shock_eff}) * 100.0, 1) AS "Drop %",
+  ROUND(SUM(v.balance_usd * eff.weight * {shock_eff}), 2) AS "Loss ($)",
   COALESCE(es.earners, '-') AS "Earner",
   CASE
     WHEN es.earners IS NOT NULL AND AVG({shock_eff}) <= -0.20 THEN '🚨 DOUBLE JEOPARDY'
@@ -417,21 +432,21 @@ WHERE v.is_closed = 0
   AND v.side = 'asset'
 GROUP BY eff.sector, es.earners
 HAVING SUM(v.balance_usd * eff.weight) > 0
-ORDER BY "Drawdown" ASC
+ORDER BY "Loss ($)" ASC
 """,
             overrides=[
-                unit_override("Pre-Shock", "currencyUSD"),
-                unit_override("Shock %", "percent"),
-                unit_override("Drawdown", "currencyUSD"),
+                unit_override("Before Drop", "currencyUSD"),
+                unit_override("Drop %", "percent"),
+                unit_override("Loss ($)", "currencyUSD"),
                 {"matcher": {"id": "byName", "options": "Signal"}, "properties": [{"id": "custom.align", "value": "center"}]},
             ],
         ),
         # 8. Personal Financial Milestone Progress (%)
         bargauge_panel(
             panel_id=507,
-            title="Financial Independence & Safety Milestone Progress (%)",
-            description="Progress toward Emergency Fund, High-APR Debt Freedom, 5-Yr Pre-59.5 Bridge, Lean FIRE, and Core FIRE (after-tax portfolio vs $swr_pct% SWR).",
-            grid_pos={"h": 8, "w": 12, "x": 12, "y": 18},
+            title="Safety & Financial Independence Milestones (%)",
+            description="How close you are to your Emergency Fund, High-Interest Debt Freedom, 5-Year Early-Retirement Bridge, Lean FIRE, and Core FIRE ($swr_pct% withdrawal rule).",
+            grid_pos={"h": 8, "w": 12, "x": 12, "y": 21},
             unit="percent",
             min_val=0,
             max_val=100,
@@ -489,9 +504,9 @@ SELECT '5. Core FIRE (After-Tax @ SWR)', ROUND(MIN(100.0, (MAX(0.0, p.inv_after_
         # 9. After-Tax FIRE Crossover Matrix (Full-Width w=24 for zero clipping)
         table_panel(
             panel_id=508,
-            title="After-Tax FIRE Crossover Horizon (Baseline vs Post-Shock Sequence Risk)",
-            description="Recursive compounding model computing exact years to FIRE across Lean, Core, and Fat lifestyle tiers comparing Baseline vs Post-Shock starting portfolio (zero hardcoded dollar constants).",
-            grid_pos={"h": 7, "w": 24, "x": 0, "y": 26},
+            title="Years to Financial Independence (Normal vs. After a Crash)",
+            description="Estimates how many years until your investments can cover Lean, Core, or Fat retirement spending at $swr_pct%/yr — both normally and if a crash hits today.",
+            grid_pos={"h": 7, "w": 24, "x": 0, "y": 29},
             sql=f"""
 WITH RECURSIVE {ANCHOR_CTE},
 {_active_burn_sql_cte()},
@@ -554,9 +569,9 @@ ORDER BY t.ord ASC
         # 10. Work-Horizon & Coast-FIRE Downshift Payout Table (Full-Width w=24)
         table_panel(
             panel_id=509,
-            title="Work-Horizon & Coast-FIRE Payout Table (+3 to +15 Yrs)",
-            description="Projects Baseline vs Post-Shock after-tax investable portfolio, Pure Coast balance, safe annual income at $swr_pct% SWR, and unlocked FIRE tier across work horizons.",
-            grid_pos={"h": 8, "w": 24, "x": 0, "y": 33},
+            title="What If I Keep Working 3 to 15 More Years?",
+            description="Shows what your portfolio grows to in 3–15 years, what happens if you stop saving today ($0 added), and how much yearly retirement income it safely supports at $swr_pct%/yr.",
+            grid_pos={"h": 8, "w": 24, "x": 0, "y": 36},
             sql=f"""
 WITH RECURSIVE {ANCHOR_CTE},
 {_active_burn_sql_cte()},
@@ -598,8 +613,8 @@ SELECT
   '+' || s.yr || ' Yrs' AS "Horizon",
   ROUND(s.base_p, 2) AS "Baseline Portfolio ($)",
   ROUND(s.shock_p, 2) AS "Post-Shock Portfolio ($)",
-  ROUND(s.coast_p, 2) AS "Pure Coast ($0/yr Add)",
-  ROUND(s.shock_p * {swr}, 2) AS "Post-Shock Safe Spend ($/yr)",
+  ROUND(s.coast_p, 2) AS "If You Stop Saving ($0 Added)",
+  ROUND(s.shock_p * {swr}, 2) AS "Safe Yearly Income After Crash",
   CASE
     WHEN (s.shock_p * {swr}) >= n.fat_yr THEN '🚀 FAT FIRE'
     WHEN (s.shock_p * {swr}) >= n.core_yr THEN '🟢 CORE FIRE'
@@ -615,8 +630,8 @@ ORDER BY s.yr ASC
             overrides=[
                 unit_override("Baseline Portfolio ($)", "currencyUSD"),
                 unit_override("Post-Shock Portfolio ($)", "currencyUSD"),
-                unit_override("Pure Coast ($0/yr Add)", "currencyUSD"),
-                unit_override("Post-Shock Safe Spend ($/yr)", "currencyUSD"),
+                unit_override("If You Stop Saving ($0 Added)", "currencyUSD"),
+                unit_override("Safe Yearly Income After Crash", "currencyUSD"),
                 {"matcher": {"id": "byName", "options": "Unlocked Tier (Post-Shock)"}, "properties": [{"id": "custom.align", "value": "center"}]},
             ],
         ),
@@ -636,23 +651,23 @@ ORDER BY s.yr ASC
         ),
         var_custom(
             name="burn_mode",
-            label="Burn Mode",
+            label="Spending Level",
             options=[
-                ("Normal Core Burn", "normal"),
-                ("Austerity Floor", "austerity"),
-                ("Austerity + COBRA", "austerity_cobra"),
+                ("Normal Lifestyle", "normal"),
+                ("Tighten-the-Belt Budget", "austerity"),
+                ("Tighten-the-Belt + Health Ins. (COBRA)", "austerity_cobra"),
             ],
             default_value="austerity_cobra",
         ),
         var_custom(
             name="equity_drawdown_pct",
-            label="Equity Drawdown %",
+            label="Stock Market Drop %",
             options=[("0%", "0"), ("-15%", "-15"), ("-30%", "-30"), ("-45%", "-45"), ("-60%", "-60")],
             default_value="-30",
         ),
         var_custom(
             name="realestate_drawdown_pct",
-            label="Real Estate Drawdown %",
+            label="Home Value Drop %",
             options=[("0%", "0"), ("-10%", "-10"), ("-15%", "-15"), ("-20%", "-20"), ("-30%", "-30")],
             default_value="-15",
         ),
@@ -670,7 +685,7 @@ ORDER BY s.yr ASC
         var_tax_haircut("20"),
         var_custom(
             name="real_return_pct",
-            label="Real Return %",
+            label="Growth After Inflation %",
             options=[("5%", "5"), ("6%", "6"), ("7%", "7"), ("8%", "8")],
             default_value="7",
         ),
