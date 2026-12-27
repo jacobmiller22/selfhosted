@@ -635,6 +635,98 @@ ORDER BY s.yr ASC
                 {"matcher": {"id": "byName", "options": "Unlocked Tier (Post-Shock)"}, "properties": [{"id": "custom.align", "value": "center"}]},
             ],
         ),
+        # 11. 6 Named Market & Housing Crash Scenarios Side-by-Side
+        table_panel(
+            panel_id=511,
+            title="6 Market & Housing Crash Scenarios Side-by-Side (No Dial Tweaking Needed)",
+            description="Instant side-by-side comparison of 6 named downturns (including ~30% implicit Tech inside S&P 500 funds) showing After-Tax Financial Net Worth, Investable Portfolio after drop, Portfolio Loss, and Home % Financed (LTV).",
+            grid_pos={"h": 8, "w": 24, "x": 0, "y": 44},
+            sql=f"""
+WITH presets(ord, name, eq_dd, tech_dd, re_dd) AS (
+  SELECT 1, '1. Baseline (No Crash)', 0.0, 0.0, 0.0
+  UNION ALL SELECT 2, '2. Broad Stock Bear (-30% Stocks)', -0.30, -0.30, 0.0
+  UNION ALL SELECT 3, '3. Tech / AI Crash (-50% Tech, -25% Broad)', -0.25, -0.50, 0.0
+  UNION ALL SELECT 4, '4. Housing Correction (-20% Home Value)', 0.0, 0.0, -0.20
+  UNION ALL SELECT 5, '5. Severe Bear (-45% Stocks, -10% Home)', -0.45, -0.45, -0.10
+  UNION ALL SELECT 6, '6. Correlated Recession (-35% Stocks, -45% Tech, -15% Home)', -0.35, -0.45, -0.15
+),
+acct_shock AS (
+  SELECT
+    p.ord,
+    s.account_id,
+    SUM(
+      CASE
+        WHEN LOWER(s.sector) = 'broad_us_equity' THEN s.weight * (0.30 * p.tech_dd + 0.70 * p.eq_dd)
+        WHEN LOWER(s.sector) IN ('tech', 'employer_stock', 'crypto') THEN s.weight * p.tech_dd
+        WHEN LOWER(s.sector) IN ('broad_intl_equity', 'healthcare', 'financials', 'energy_industrials') THEN s.weight * p.eq_dd
+        WHEN LOWER(s.sector) = 'real_estate' THEN s.weight * p.re_dd
+        WHEN LOWER(s.sector) = 'bonds_corp' THEN s.weight * p.eq_dd * 0.20
+        ELSE 0.0
+      END
+    ) AS w_shock
+  FROM presets p
+  CROSS JOIN meta_account_sectors s
+  GROUP BY p.ord, s.account_id
+),
+sim AS (
+  SELECT
+    p.ord,
+    p.name,
+    SUM(
+      CASE
+        WHEN v.asset_class != 'vehicle' THEN
+          (CASE WHEN v.side = 'asset' AND v.balance_usd > 0 THEN v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0)) ELSE v.balance_usd END)
+          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - ({haircut} / 100.0)) ELSE 1.0 END)
+        ELSE 0.0
+      END
+    ) AS fin_nw,
+    SUM(
+      CASE
+        WHEN v.side = 'asset' AND v.include_in_fire_portfolio = 1 THEN
+          v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0))
+          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - ({haircut} / 100.0)) ELSE 1.0 END)
+        ELSE 0.0
+      END
+    ) AS inv_after,
+    SUM(
+      CASE
+        WHEN v.side = 'asset' AND v.include_in_fire_portfolio = 1 THEN
+          v.balance_usd * COALESCE(sh.w_shock, 0.0)
+          * (CASE WHEN v.tax_treatment = 'pre_tax_deferred' THEN (1.0 - ({haircut} / 100.0)) ELSE 1.0 END)
+        ELSE 0.0
+      END
+    ) AS inv_loss,
+    SUM(CASE WHEN v.account_type = 'mortgage' THEN ABS(v.balance_usd) ELSE 0.0 END) AS mtg_bal,
+    SUM(CASE WHEN v.asset_class = 'real_estate' THEN v.balance_usd * (1.0 + COALESCE(sh.w_shock, 0.0)) ELSE 0.0 END) AS re_val
+  FROM presets p
+  CROSS JOIN v_account_classification v
+  LEFT JOIN acct_shock sh ON sh.ord = p.ord AND sh.account_id = v.account_id
+  WHERE v.is_closed = 0
+  GROUP BY p.ord, p.name
+)
+SELECT
+  name AS "Crash Scenario",
+  ROUND(fin_nw, 2) AS "After-Tax Fin. NW ($)",
+  ROUND(inv_after, 2) AS "Investable After Drop ($)",
+  ROUND(inv_loss, 2) AS "Portfolio Loss ($)",
+  ROUND(CASE WHEN re_val > 0 THEN (mtg_bal / re_val) * 100.0 ELSE 0.0 END, 1) AS "Home % Financed (LTV)",
+  CASE
+    WHEN ord = 1 THEN '🟢 BASELINE'
+    WHEN re_val > 0 AND (mtg_bal / re_val) >= 0.90 THEN '🚨 HIGH LTV + CRASH'
+    WHEN inv_loss <= -60000 THEN '🟠 SEVERE DROP'
+    ELSE '🟡 MANAGEABLE'
+  END AS "Severity"
+FROM sim
+ORDER BY ord ASC
+""",
+            overrides=[
+                unit_override("After-Tax Fin. NW ($)", "currencyUSD"),
+                unit_override("Investable After Drop ($)", "currencyUSD"),
+                unit_override("Portfolio Loss ($)", "currencyUSD"),
+                unit_override("Home % Financed (LTV)", "percent"),
+                {"matcher": {"id": "byName", "options": "Severity"}, "properties": [{"id": "custom.align", "value": "center"}]},
+            ],
+        ),
     ]
 
     variables = [

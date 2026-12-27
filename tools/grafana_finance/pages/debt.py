@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from ..common import (
+    bargauge_panel,
     make_dashboard,
     owner_filter,
     stat_panel,
@@ -306,6 +307,135 @@ ORDER BY t.effective_apr_pct DESC, t.bal0 DESC
                 unit_override("Current Interest", "currencyUSD"),
                 unit_override("New Interest", "currencyUSD"),
                 unit_override("Interest Saved", "currencyUSD"),
+            ],
+        ),
+        # 9. Mortgage Interest Saved by Extra Monthly Payment (Visual Bar Gauge)
+        bargauge_panel(
+            panel_id=409,
+            title="Mortgage Interest Saved by Extra Monthly Payment",
+            description="Visual comparison of total lifetime mortgage interest saved by paying +$250, +$500, +$1,000, or +$2,000 extra each month.",
+            grid_pos={"h": 7, "w": 12, "x": 0, "y": 30},
+            unit="currencyUSD",
+            min_val=0,
+            max_val=100000,
+            thresholds=[
+                {"color": "blue", "value": None},
+                {"color": "green", "value": 25000},
+            ],
+            sql=f"""
+WITH RECURSIVE
+mtg AS (
+  SELECT
+    d.principal_usd AS bal0,
+    d.apr_pct,
+    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt
+  FROM v_debt_inventory d
+  WHERE d.pay_in_full_monthly = 0
+    AND d.account_type = 'mortgage'
+    AND d.principal_usd > 0
+    AND {own_d}
+  LIMIT 1
+),
+presets(ord, label, extra) AS (
+  SELECT 0, '+$0/mo (Baseline)', 0.0
+  UNION ALL SELECT 1, '+$250/mo Extra', 250.0
+  UNION ALL SELECT 2, '+$500/mo Extra', 500.0
+  UNION ALL SELECT 3, '+$1,000/mo Extra', 1000.0
+  UNION ALL SELECT 4, '+$2,000/mo Extra', 2000.0
+),
+sim(ord, label, extra, m, bal, cum_int) AS (
+  SELECT p.ord, p.label, p.extra, 0, mtg.bal0, 0.0
+  FROM presets p CROSS JOIN mtg
+  UNION ALL
+  SELECT
+    s.ord,
+    s.label,
+    s.extra,
+    s.m + 1,
+    MAX(0.0, s.bal + (s.bal * (mtg.apr_pct / 100.0) / 12.0) - (mtg.base_pmt + s.extra)),
+    s.cum_int + (s.bal * (mtg.apr_pct / 100.0) / 12.0)
+  FROM sim s CROSS JOIN mtg
+  WHERE s.bal > 0.01 AND s.m < 360
+),
+agg AS (
+  SELECT ord, label, MAX(cum_int) AS total_int
+  FROM sim
+  GROUP BY ord, label
+),
+base AS (
+  SELECT total_int AS base_int FROM agg WHERE ord = 0
+)
+SELECT
+  a.label AS "Extra Payment",
+  ROUND(MAX(0.0, b.base_int - a.total_int), 2) AS "Interest Saved ($)"
+FROM agg a, base b
+WHERE a.ord > 0
+ORDER BY a.ord ASC
+""",
+        ),
+        # 10. Mortgage Extra-Payment Scenarios Side-by-Side
+        table_panel(
+            panel_id=410,
+            title="Mortgage Extra-Payment Scenarios Side-by-Side (+$0 to +$2,000/mo)",
+            description="Compares all 5 mortgage extra-payment levels at once: monthly payment, years to payoff, months saved, total remaining interest, and interest saved.",
+            grid_pos={"h": 7, "w": 12, "x": 12, "y": 30},
+            sql=f"""
+WITH RECURSIVE
+mtg AS (
+  SELECT
+    d.principal_usd AS bal0,
+    d.apr_pct,
+    MAX(d.min_payment_usd, (d.principal_usd * (d.apr_pct / 100.0) / 12.0) + 25.0) AS base_pmt
+  FROM v_debt_inventory d
+  WHERE d.pay_in_full_monthly = 0
+    AND d.account_type = 'mortgage'
+    AND d.principal_usd > 0
+    AND {own_d}
+  LIMIT 1
+),
+presets(ord, label, extra) AS (
+  SELECT 0, '+$0/mo (Baseline)', 0.0
+  UNION ALL SELECT 1, '+$250/mo', 250.0
+  UNION ALL SELECT 2, '+$500/mo', 500.0
+  UNION ALL SELECT 3, '+$1,000/mo', 1000.0
+  UNION ALL SELECT 4, '+$2,000/mo', 2000.0
+),
+sim(ord, label, extra, m, bal, cum_int) AS (
+  SELECT p.ord, p.label, p.extra, 0, mtg.bal0, 0.0
+  FROM presets p CROSS JOIN mtg
+  UNION ALL
+  SELECT
+    s.ord,
+    s.label,
+    s.extra,
+    s.m + 1,
+    MAX(0.0, s.bal + (s.bal * (mtg.apr_pct / 100.0) / 12.0) - (mtg.base_pmt + s.extra)),
+    s.cum_int + (s.bal * (mtg.apr_pct / 100.0) / 12.0)
+  FROM sim s CROSS JOIN mtg
+  WHERE s.bal > 0.01 AND s.m < 360
+),
+agg AS (
+  SELECT ord, label, extra, MAX(m) AS mos, MAX(cum_int) AS total_int
+  FROM sim
+  GROUP BY ord, label, extra
+),
+base AS (
+  SELECT mos AS base_mos, total_int AS base_int FROM agg WHERE ord = 0
+)
+SELECT
+  a.label AS "Extra Payment",
+  ROUND(mtg.base_pmt + a.extra, 2) AS "Total Pay/mo",
+  ROUND(a.mos / 12.0, 1) AS "Years Left",
+  b.base_mos - a.mos AS "Months Saved",
+  ROUND(a.total_int, 2) AS "Total Interest ($)",
+  ROUND(MAX(0.0, b.base_int - a.total_int), 2) AS "Interest Saved ($)"
+FROM agg a, base b, mtg
+ORDER BY a.ord ASC
+""",
+            overrides=[
+                unit_override("Total Pay/mo", "currencyUSD"),
+                unit_override("Total Interest ($)", "currencyUSD"),
+                unit_override("Interest Saved ($)", "currencyUSD"),
             ],
         ),
     ]

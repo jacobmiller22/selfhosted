@@ -525,6 +525,77 @@ ORDER BY "Swinginess Score" DESC
 LIMIT 12
 """,
         ),
+        # 11. Cash Flow Across Time Windows (30d / 60d / 90d / 180d / 365d)
+        table_panel(
+            panel_id=211,
+            title="Cash Flow Across Time Windows (30d / 60d / 90d / 180d / 365d Monthly Avg)",
+            description="Compares your average monthly income, everyday bills, spread-out big repairs, leftover cash, and cash savings rate across 5 lookback windows side-by-side (no need to flip Lookback Days).",
+            grid_pos={"h": 7, "w": 24, "x": 0, "y": 31},
+            sql=f"""
+WITH {ANCHOR_CTE},
+windows(ord, label, days) AS (
+  SELECT 1, 'Last 30 Days', 30
+  UNION ALL SELECT 2, 'Last 60 Days', 60
+  UNION ALL SELECT 3, 'Last 90 Days (Default)', 90
+  UNION ALL SELECT 4, 'Last 180 Days (6 Mo)', 180
+  UNION ALL SELECT 5, 'Last 365 Days (1 Yr)', 365
+),
+capex AS (
+  SELECT
+    COALESCE(SUM(MAX(0.0, (-t.amount / 100.0)) / MAX(1.0, CAST(COALESCE(mc.amortize_months, 60) AS REAL))), 0.0) AS capex_mo
+  FROM transactions t
+  JOIN accounts a ON t.acct = a.id
+  JOIN meta_categories mc ON t.category = mc.category_id
+  LEFT JOIN payees p ON t.description = p.id
+  CROSS JOIN anchor_dt ad
+  WHERE {SPLIT_TX_GUARD}
+    AND COALESCE(a.tombstone, 0) = 0
+    AND COALESCE(a.offbudget, 0) = 0
+    AND {NON_TRANSFER_GUARD}
+    AND mc.spend_tier = 'capex_amortized'
+    AND {own_mc}
+    AND {grp_filter}
+    AND t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-364 day')) AS INTEGER)
+    AND t.date <= ad.max_d
+),
+win_flow AS (
+  SELECT
+    w.ord,
+    w.label,
+    COALESCE(SUM(CASE WHEN mc.is_income = 1 AND {own_inc} THEN t.amount ELSE 0 END) / 100.0, 0.0) * (30.4375 / w.days) AS inc_mo,
+    COALESCE(-SUM(CASE WHEN mc.is_income = 0 AND mc.include_in_core_burn = 1 AND {own_mc} AND {tier_filter} AND {grp_filter} THEN t.amount ELSE 0 END) / 100.0, 0.0) * (30.4375 / w.days) AS burn_mo
+  FROM windows w
+  CROSS JOIN anchor_dt ad
+  LEFT JOIN transactions t
+    ON t.date >= CAST(strftime('%Y%m%d', date(ad.max_iso, '-' || (w.days - 1) || ' day')) AS INTEGER)
+    AND t.date <= ad.max_d
+    AND {SPLIT_TX_GUARD}
+  LEFT JOIN accounts a ON t.acct = a.id AND COALESCE(a.tombstone, 0) = 0 AND COALESCE(a.offbudget, 0) = 0
+  LEFT JOIN meta_accounts ma ON ma.account_id = t.acct
+  LEFT JOIN meta_categories mc ON t.category = mc.category_id
+  LEFT JOIN payees p ON t.description = p.id
+  WHERE (t.id IS NULL OR (a.id IS NOT NULL AND {NON_TRANSFER_GUARD}))
+  GROUP BY w.ord, w.label, w.days
+)
+SELECT
+  wf.label AS "Time Window",
+  ROUND(wf.inc_mo, 2) AS "Avg Income ($/mo)",
+  ROUND(wf.burn_mo, 2) AS "Everyday Bills ($/mo)",
+  ROUND(cx.capex_mo, 2) AS "Big Repairs Reserve ($/mo)",
+  ROUND(wf.inc_mo - wf.burn_mo - cx.capex_mo, 2) AS "Leftover Cash ($/mo)",
+  ROUND(CASE WHEN wf.inc_mo > 0 THEN ((wf.inc_mo - wf.burn_mo) / wf.inc_mo) * 100.0 ELSE 0.0 END, 1) AS "Cash Savings Rate (%)"
+FROM win_flow wf
+CROSS JOIN capex cx
+ORDER BY wf.ord ASC
+""",
+            overrides=[
+                unit_override("Avg Income ($/mo)", "currencyUSD"),
+                unit_override("Everyday Bills ($/mo)", "currencyUSD"),
+                unit_override("Big Repairs Reserve ($/mo)", "currencyUSD"),
+                unit_override("Leftover Cash ($/mo)", "currencyUSD"),
+                unit_override("Cash Savings Rate (%)", "percent"),
+            ],
+        ),
     ]
 
     variables = [
