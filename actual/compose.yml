@@ -7,7 +7,7 @@ x-logging: &default-logging
 services:
   actual_server:
     logging: *default-logging
-    image: docker.io/actualbudget/actual-server:26.9.0
+    image: docker.io/actualbudget/actual-server:26.12.0
     # See all options and more details at https://actualbudget.github.io/docs/Installing/Configuration
     volumes:
       # Change './actual-data' below to the path to the folder you want Actual to store its data in on your server.
@@ -19,7 +19,7 @@ services:
 
   actual-server-staging:
     logging: *default-logging
-    image: docker.io/actualbudget/actual-server:26.9.0
+    image: docker.io/actualbudget/actual-server:26.12.0
     container_name: actual-server-staging
     profiles: ["staging"]
     restart: unless-stopped
@@ -53,7 +53,7 @@ services:
       - BACKUP_ENCRYPTION_KEY=${BACKUP_ENCRYPTION_KEY:-}
       - DISCORD_WEBHOOK_URL=${DISCORD_WEBHOOK_URL:-}
       - HEALTHCHECK_PING_URL=${HEALTHCHECK_PING_URL:-}
-      - CRON_SCHEDULE=${CRON_SCHEDULE:-0 16 * * *}
+      - CRON_SCHEDULE=${BACKUP_CRON_SCHEDULE:-0 16 * * *}
     volumes:
       - actual-data:/tmp/actual-data:ro
 

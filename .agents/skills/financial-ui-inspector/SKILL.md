@@ -7,7 +7,7 @@ description: Visually inspect live Grafana Financial Intelligence dashboards and
 
 This skill gives Antigravity (and the Financial Planning Expert agent) real visual eyes on **both**:
 1. **Grafana UI** (`https://monitoring.cloud.jacobmiller22.com`, `Financial Intelligence` folder, `frser-sqlite-datasource`)
-2. **Actual Budget UI** (`https://budget.cloud.jacobmiller22.com`, `actual-server:26.9.0`, strictly **read-only**)
+2. **Actual Budget UI** (`https://budget.cloud.jacobmiller22.com`, `actual-server:26.12.0`, strictly **read-only**)
 
 It executes `tools/ui-inspector/` locally on macOS against the public HTTPS ingress URLs, produces a gitignored artifact bundle under `.artifacts/ui-inspector/<run-id>/` (symlinked at `.artifacts/ui-inspector/latest/`), and performs **4-point mechanical reconciliation** so agents never trust stale SQLite snapshots or misleading dashboard panels blindly.
 

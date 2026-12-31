@@ -11,7 +11,7 @@
 - **Host Server**: `bjorn` (Linux x86_64, Docker Engine managed via Coolify).
 - **Network**: `nginx-proxy-manager` external bridge network.
 - **Containers**:
-  1. `actual_server`: Official Actual Budget server container (`docker.io/actualbudget/actual-server:26.9.0`), listening internally on port `5006`.
+  1. `actual_server`: Official Actual Budget server container (`docker.io/actualbudget/actual-server:26.12.0`), listening internally on port `5006`.
   2. `actual-backup`: Automated SQLite backup runner container performing non-blocking snapshots to Backblaze B2.
   3. `actual-auto-categorizer` *(disabled by default via `profiles: ["ml-legacy"]`)*: Legacy TypeScript ML sidecar daemon (port `3080`). Preserved in Git for optional future use.
   4. `actual-analytics-exporter` *(active, defined in `monitoring/compose.yml`)*: Strictly read-only Node.js/TypeScript sidecar (`127.0.0.1:3085`) syncing CRDT snapshots and materializing `finance-meta` tables/views into `actual-analytics-data` every 15 minutes.
