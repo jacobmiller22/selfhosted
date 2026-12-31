@@ -265,7 +265,7 @@ if [[ "${DRY_RUN}" == "true" ]]; then
       actual)
         c_name="actual-server-staging"
         port_flag="-p 5006:5006"
-        image="docker.io/actualbudget/actual-server:26.9.0"
+        image="docker.io/actualbudget/actual-server:26.12.0"
         vol_src="actual-stage-data"
         if [[ -n "${DATA_DIR}" ]]; then
           if [[ -d "${DATA_DIR}/actual" ]]; then
@@ -370,7 +370,7 @@ for svc in "${TARGET_SERVICES[@]}"; do
   case "${svc}" in
     actual)
       CONTAINER_NAME="actual-server-staging"
-      IMAGE="docker.io/actualbudget/actual-server:26.9.0"
+      IMAGE="docker.io/actualbudget/actual-server:26.12.0"
       PORT_MAP="5006:5006"
       PROBE_URL="http://localhost:5006/"
       EXPECTED_CODE_REGEX="^(200|302)$"

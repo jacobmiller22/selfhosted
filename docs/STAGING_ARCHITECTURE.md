@@ -163,7 +163,7 @@ Staging containers are declared directly within their respective subsystem Compo
 ```yaml
 services:
   actual-server-staging:
-    image: docker.io/actualbudget/actual-server:26.9.0
+    image: docker.io/actualbudget/actual-server:26.12.0
     container_name: actual-server-staging
     profiles: ["staging"]
     restart: unless-stopped

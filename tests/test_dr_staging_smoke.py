@@ -166,7 +166,7 @@ class TestDRStagingSmokeDryRun(unittest.TestCase):
         self.assertIn("256m", res.stdout)
         self.assertIn("0.50", res.stdout)
         self.assertIn("actual-stage-data:/data", res.stdout)
-        self.assertIn("docker.io/actualbudget/actual-server:26.9.0", res.stdout)
+        self.assertIn("docker.io/actualbudget/actual-server:26.12.0", res.stdout)
         self.assertIn("http://localhost:5006/", res.stdout)
         self.assertIn("200|302", res.stdout)
         self.assertIn("docker stop actual-server-staging", res.stdout)
